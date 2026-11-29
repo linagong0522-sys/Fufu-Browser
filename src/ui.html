@@ -1,0 +1,2503 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<title>🦊 芙芙多開器 (Rust + Rust 原生開源版)</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #131924; --card: #18202e; --border: #263247;
+    --accent: #38bdf8; --accent2: #a855f7; --green: #22c55e; --yellow: #f59e0b; --red: #ef4444;
+    --text: #e6edf3; --muted: #8b9bb4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+    background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    padding: 9px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #1e293b; color: var(--accent); border: 1px solid #334155; font-weight: 500; }
+  .tabs { display: flex; gap: 6px; }
+  .tab-btn {
+    padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: #1a2230;
+    color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+  .tab-btn.active { background: linear-gradient(135deg, #0284c7, #7c3aed); color: #fff; border-color: transparent; }
+  .share-layout { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .share-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; }
+  @media (max-width: 960px) { .share-grid { grid-template-columns: 1fr; } }
+  .share-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; max-height: 220px; overflow-y: auto; }
+  .share-card {
+    display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px;
+    background: #131a26; border: 1px solid var(--border); font-size: 12.5px;
+  }
+  .share-card.revoked { opacity: 0.55; }
+  .share-url-box {
+    display: flex; gap: 6px; align-items: center; background: #0a0f18; border: 1px solid #243247;
+    border-radius: 7px; padding: 5px 8px; font-family: Consolas, monospace; font-size: 12px; color: #7dd3fc;
+    word-break: break-all;
+  }
+
+  .wan-strip {
+    display: flex; gap: 8px; padding: 7px 16px; background: #0f141e; border-bottom: 1px solid var(--border);
+    overflow-x: auto; align-items: center; font-size: 12px;
+  }
+  .wan-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 8px;
+    background: var(--card); border: 1px solid var(--border); white-space: nowrap;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .dot.fail { background: var(--red); }
+
+  button, select, input[type="text"], input[type="number"] {
+    background: #1d2636; color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 5px 10px; font-size: 13px;
+  }
+  button { cursor: pointer; transition: .12s; }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: #0284c7; border-color: #0284c7; color: #fff; font-weight: 600; }
+  button.primary:hover { background: #0369a1; }
+  button.danger { background: #991b1b; border-color: #b91c1c; color: #fff; }
+  button.danger:hover { background: #b91c1c; }
+  button.success { background: #15803d; border-color: #16a34a; color: #fff; font-weight: 600; }
+  button.purple { background: #6d28d9; border-color: #7c3aed; color: #fff; font-weight: 600; }
+  button.sm { padding: 3px 8px; font-size: 12px; }
+
+  .page { flex: 1; display: none; min-height: 0; flex-direction: column; }
+  .page.active { display: flex; }
+
+  /* ====== 分頁 1：雷電多開器風格 ====== */
+  .toolbar {
+    display: flex; gap: 8px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-wrap: wrap; align-items: center; justify-content: space-between;
+  }
+  .subbar {
+    display: flex; gap: 8px; padding: 6px 16px; background: #101622; border-bottom: 1px solid var(--border);
+    flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 12px;
+  }
+  .tb-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .chk-lbl {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px;
+    background: #1a2232; border: 1px solid var(--border); color: var(--text); cursor: pointer; font-size: 12px; user-select: none;
+  }
+  .chk-lbl:hover { border-color: var(--accent); }
+  .grp-chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 9px; border-radius: 999px;
+    background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); color: #fcd34d;
+    font-size: 12px; cursor: pointer;
+  }
+  .grp-chip:hover { background: rgba(245, 158, 11, 0.26); color: #fff; }
+  .grp-chip .gdel {
+    border: none; background: transparent; color: #fca5a5; padding: 0 5px; font-size: 11px; border-radius: 50%;
+  }
+  .grp-chip .gdel:hover { background: rgba(239,68,68,.35); color: #fff; }
+  button.warn { background: #b45309; border-color: #d97706; color: #fff; font-weight: 600; }
+  button.warn:hover { background: #d97706; }
+  .hw-bar {
+    display: flex; gap: 8px; padding: 6px 16px; background: linear-gradient(90deg, #0d1626, #131c2e);
+    border-bottom: 1px solid #24344d; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 12px;
+  }
+  .hw-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+    background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; font-size: 12px;
+  }
+  button.rec-btn {
+    background: linear-gradient(135deg, #0369a1, #6d28d9); border-color: #38bdf8; color: #fff; font-weight: 700;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+  }
+  button.dim-btn { opacity: 0.48; }
+  .table-wrap { flex: 1; overflow-y: auto; padding: 10px 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    position: sticky; top: 0; background: #141c28; color: var(--muted); text-align: left;
+    padding: 9px 8px; border-bottom: 1px solid var(--border); font-weight: 600; z-index: 2;
+  }
+  tbody tr { border-bottom: 1px solid #1b2434; transition: .1s; }
+  tbody tr:hover { background: #162030; }
+  tbody tr.running { background: rgba(34, 197, 94, 0.05); }
+  td { padding: 7px 8px; vertical-align: middle; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+  }
+  .status-pill.on { background: rgba(34,197,94,.16); color: #4ade80; border: 1px solid rgba(34,197,94,.35); }
+  .status-pill.off { background: rgba(148,163,184,.12); color: #94a3b8; border: 1px solid rgba(148,163,184,.2); }
+  .bot-pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    background: rgba(168,85,247,.2); color: #d8b4fe; border: 1px solid rgba(168,85,247,.45); cursor: pointer;
+  }
+
+  /* ====== 分頁 2：類 OSLink 單窗 ＋ 雷電風格右邊框掛載欄 ====== */
+  .oslink-layout { flex: 1; display: grid; grid-template-columns: 210px 1fr 370px; min-height: 0; }
+  @media (max-width: 1080px) {
+    .oslink-layout { grid-template-columns: 1fr 340px; }
+    .os-sidebar { display: none; }
+  }
+  @media (max-width: 780px) {
+    body.mobile-full header,
+    body.mobile-full .wan-strip,
+    body.mobile-full .os-status,
+    body.mobile-full .edge-dock,
+    body.mobile-full .input-row { display: none !important; }
+
+    body.mobile-full .oslink-layout { grid-template-columns: 1fr; height: 100dvh; }
+    body.mobile-full .os-center { padding: 0; background: #000; height: 100dvh; width: 100vw; }
+    body.mobile-full .phone-frame { width: 100vw; height: 100dvh; }
+    body.mobile-full .screen-wrap { width: 100vw; height: 100dvh; }
+    body.mobile-full #liveImg {
+      width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh;
+      object-fit: contain; border: none; border-radius: 0;
+    }
+
+    .oslink-layout { grid-template-columns: 1fr; }
+    .wan-strip { display: none; }
+    .dock-drawer { display: none; }
+    .dock-drawer.mobile-open { display: flex; position: fixed; inset: 0; z-index: 80; }
+    .mobile-close-drawer { display: inline-block !important; }
+    #osFloatBall { display: flex !important; }
+  }
+  .mobile-close-drawer { display: none; }
+
+  /* OSLink 風格手機可拖曳懸浮球與半透明快捷浮層 */
+  #osFloatBall {
+    display: none; position: fixed; right: 12px; top: 45%; z-index: 70;
+    width: 46px; height: 46px; border-radius: 50%;
+    background: rgba(15, 23, 42, 0.72); border: 2px solid rgba(56, 189, 248, 0.75);
+    backdrop-filter: blur(6px); color: #fff; font-size: 20px;
+    align-items: center; justify-content: center; cursor: pointer;
+    box-shadow: 0 4px 16px rgba(0,0,0,.55); touch-action: none; user-select: none;
+  }
+  #osFloatMenu {
+    display: none; position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 75;
+    width: 92vw; max-width: 380px; background: rgba(15, 23, 42, 0.94); border: 1px solid #38bdf8;
+    backdrop-filter: blur(10px); border-radius: 16px; padding: 12px; color: #e6edf3;
+    box-shadow: 0 12px 32px rgba(0,0,0,.7); flex-direction: column; gap: 10px;
+  }
+  #osFloatMenu.open { display: flex; }
+  .fm-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .fm-btn {
+    padding: 9px 4px; border-radius: 10px; background: #1e293b; border: 1px solid #334155;
+    color: #e6edf3; font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .fm-btn span.ic { font-size: 18px; }
+  .os-sidebar { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 10px; }
+  .os-item {
+    padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--card);
+    margin-bottom: 7px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font-size: 13px;
+  }
+  .os-item.active { border-color: var(--accent); background: #1d2d44; }
+  .os-item-top { display: flex; justify-content: space-between; align-items: center; }
+
+  .os-center {
+    display: flex; flex-direction: column; align-items: center; padding: 10px 12px; min-height: 0; background: #0c1018;
+  }
+  .os-status {
+    width: 100%; max-width: 520px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;
+  }
+
+  /* 直屏視窗 + 緊貼右邊框的雷電直立功能欄 */
+  .phone-frame {
+    flex: 1; min-height: 0; display: flex; align-items: stretch; justify-content: center; gap: 0; max-width: 100%;
+  }
+  .screen-wrap {
+    position: relative; display: flex; align-items: center; justify-content: center; height: 100%;
+  }
+  #liveImg {
+    max-height: 100%; max-width: 100%; border-radius: 12px 0 0 12px; border: 2px solid #334155; border-right: none;
+    background: #000; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-drag: none;
+  }
+  .edge-dock {
+    width: 56px; background: #141c29; border: 2px solid #334155; border-radius: 0 12px 12px 0;
+    display: flex; flex-direction: column; align-items: center; padding: 8px 4px; gap: 7px; overflow-y: auto;
+  }
+  .dock-btn {
+    width: 44px; height: 46px; border-radius: 9px; border: 1px solid transparent; background: #1c2638;
+    color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 16px; gap: 2px; position: relative; padding: 0;
+  }
+  .dock-btn span.lbl { font-size: 10px; color: var(--muted); }
+  .dock-btn:hover { border-color: var(--accent); background: #223047; }
+  .dock-btn.active { background: #0c4a6e; border-color: var(--accent); }
+  .dock-btn.active span.lbl { color: #e0f2fe; }
+  .dock-badge {
+    position: absolute; top: -4px; right: -4px; font-size: 9px; padding: 1px 4px; border-radius: 999px;
+    background: var(--green); color: #052e16; font-weight: 700; display: none;
+  }
+  .dock-badge.show { display: block; }
+  .dock-badge.bot { background: #a855f7; color: #fff; }
+
+  .click-ripple {
+    position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #38bdf8;
+    background: rgba(56,189,248,.35); pointer-events: none; transform: translate(-50%,-50%); animation: pop .35s ease-out forwards;
+  }
+  @keyframes pop { from { opacity:1; transform:translate(-50%,-50%) scale(.5); } to { opacity:0; transform:translate(-50%,-50%) scale(1.8); } }
+
+  .input-row { width: 100%; max-width: 520px; display: flex; gap: 6px; margin-top: 8px; }
+  .input-row input { flex: 1; }
+
+  /* 右側功能掛載抽屜（同步選擇 / 自動化腳本教本 / 鎖幀設定） */
+  .dock-drawer {
+    background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+  }
+  .drawer-tabs {
+    display: flex; border-bottom: 1px solid var(--border); background: #101622;
+  }
+  .drawer-tab {
+    flex: 1; text-align: center; padding: 10px 6px; font-size: 13px; font-weight: 600; color: var(--muted);
+    cursor: pointer; border-bottom: 2px solid transparent;
+  }
+  .drawer-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--panel); }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 12px; display: none; flex-direction: column; gap: 10px; min-height: 0; }
+  .drawer-body.active { display: flex; }
+
+  .section-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .section-title { font-size: 12px; font-weight: 700; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+  .sync-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .sync-chip {
+    display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 7px;
+    background: #131a26; border: 1px solid var(--border); font-size: 12px; cursor: pointer;
+  }
+  .sync-chip.checked { border-color: var(--green); background: rgba(34,197,94,.14); color: #86efac; }
+
+  .param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .param-item { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .param-item input { width: 100%; padding: 4px 7px; font-size: 12px; }
+
+  .log-box {
+    flex: 1; min-height: 190px; background: #070a10; border: 1px solid #243044; border-radius: 8px;
+    padding: 8px; font-family: Consolas, "Courier New", monospace; font-size: 11.5px; line-height: 1.45;
+    color: #cbd5e1; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; background: #1e293b; border: 1px solid var(--accent);
+    color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 999;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>🦊 芙芙多開器</span>
+    <span class="badge">Rust + Rust 原生核心</span>
+    <span class="badge" id="statPill">載入中...</span>
+  </div>
+  <div class="tabs">
+    <button class="tab-btn active" id="tabMgr" onclick="switchTab('mgr')">🖥️ 多開器列表</button>
+    <button class="tab-btn" id="tabOs" onclick="switchTab('os')">📱 單窗操控 (芙芙Link)</button>
+    <button class="tab-btn" id="tabShare" onclick="switchTab('share')">🔗 芙芙Link 遠端小房間</button>
+    <button class="tab-btn" style="color:#f87171;border-color:#7f1d1d;" onclick="shutdownApp()" title="關閉背景 Rust 核心（多撥代理與控台）">⏻ 結束核心</button>
+  </div>
+</header>
+
+<div class="wan-strip" id="wanStrip">
+  <span>多撥外網出口：載入中...</span>
+</div>
+
+<!-- ====== 分頁 1：雷電多開器風格列表 ====== -->
+<section class="page active" id="pageMgr">
+  <div class="toolbar">
+    <div class="tb-group">
+      <button class="success" onclick="batchLaunch()">▶ 批次啟動</button>
+      <button class="danger" onclick="batchStop()">⏹ 批次關閉</button>
+      <button class="danger" style="background:#dc2626;border-color:#f87171;" onclick="panicStopAll()" title="一鍵緊急停止全體：自動化腳本腳本 ＋ 所有 .record 無限循環 ＋ 錄製中 ＋ 清空全部一控多同步！">🛑 緊急全停</button>
+      <button class="purple" onclick="batchMigrate()">📥 批次導入</button>
+      <button class="primary sm" onclick="quickShareSelected()" title="把目前勾選的台號建立「芙芙Link」遠端小房間分享給朋友（對方只能看到並操控你授權的這幾台！）">🔗 芙芙Link 分享</button>
+      <button class="sm" onclick="saveWinPos()" title="版面記憶：記住目前所有小視窗座標與尺寸">💾 存位置</button>
+      <button class="sm" onclick="restoreWinPos()" title="一鍵還原上次記住的視窗座標與尺寸">📐 還原位置</button>
+      <select id="setTileCols" onchange="saveGlobalSettings({tile_cols: Number(this.value)})" title="每排幾台（自動縮放不超螢幕）">
+        <option value="5">每排 5 台</option>
+        <option value="6" selected>每排 6 台</option>
+        <option value="8">每排 8 台</option>
+        <option value="10">每排 10 台</option>
+      </select>
+      <button class="primary sm" onclick="tileWindows()">📐 智慧排列</button>
+      <button class="sm" onclick="groupTaskbarNow()" title="把底下工作列全部遊戲視窗立刻整合成單一圖標群組！">🧩 合併工作列</button>
+      <button class="warn sm" id="btnBossKey" onclick="toggleBossHide()" title="快捷鍵 Ctrl+Q 一鍵全部隱藏 / 恢復所有遊戲視窗">🙈 隱藏全部 (Ctrl+Q)</button>
+      <button class="sm" onclick="openAiSettings()" title="設定 Google AI Pro 附帶的 Gemini API Key">🔑 AI設定</button>
+    </div>
+    <div class="tb-group">
+      <button class="sm" onclick="selectGroup(1)">IP1(1-5)</button>
+      <button class="sm" onclick="selectGroup(2)">IP2(6-10)</button>
+      <button class="sm" onclick="selectGroup(3)">IP3(11-15)</button>
+      <button class="sm" onclick="selectGroup(4)">IP4(26-30)</button>
+      <button class="sm" onclick="selectGroup(5)">IP5(21-25)</button>
+      <button class="sm" onclick="selectGroup(7)">IP7(16-20)</button>
+      <button class="sm" onclick="selectRunning()">選運行中</button>
+      <button class="sm" onclick="clearSel()">取消全選</button>
+      <button class="sm" onclick="addNewInstance()">＋新增</button>
+      <button class="sm" onclick="refreshOverview()">🔄</button>
+    </div>
+  </div>
+
+  <!-- 🧙 硬體自動體檢 ＋ 一鍵傻瓜預設 ＋ 自訂方案存取／分享 -->
+  <div class="hw-bar" id="hwBar">
+    <div class="tb-group">
+      <span class="hw-pill" id="hwSummary" title="開機原生 DXGI 自動體檢本機 CPU / RAM / 雙顯卡">🧙 硬體體檢中...</span>
+      <button class="sm" onclick="refreshHardware()" title="重新偵測本機可用記憶體與顯卡資訊">🔄</button>
+      <span style="color:var(--muted);">一鍵預設：</span>
+      <button class="sm" id="btnPresetDual" onclick="applyBuiltinPreset('dual_gpu')" title="雙顯卡＋大記憶體專用：自動導流指定比例機台至內顯吃系統RAM，解放獨顯顯存！">⚖️ 雙卡分流</button>
+      <button class="sm" id="btnPresetJunk" onclick="applyBuiltinPreset('junk_single_gpu')" title="E5 洋垃圾單卡＋64G記憶體專用：全體 1.0x 低顯存＋10 FPS＋背景2F，防老顯卡爆顯存黑屏！">🧱 洋垃圾單卡</button>
+      <button class="sm" id="btnPresetLowRam" onclick="applyBuiltinPreset('low_ram')" title="16~32G 輕薄本/小主機專用：開啟共享GPU池(5台1GPU)＋低顯存＋背景1F，立省 35% 記憶體！">🪶 低配省RAM</button>
+      <button class="sm" id="btnPresetHigh" onclick="applyBuiltinPreset('high_spec')" title="大顯存獨顯且台數不多專用：全走獨顯＋15 FPS＋原生清晰度">🚀 高配清晰</button>
+    </div>
+    <div class="tb-group">
+      <span style="color:#a7f3d0;font-weight:700;">📦 我的方案：</span>
+      <select id="savedPresetSel" style="max-width:170px;" title="選擇已儲存的設定方案（只切換效能/顯存/內顯設定，絕不覆蓋你的分組與多撥IP）">
+        <option value="">（尚未存自訂方案）</option>
+      </select>
+      <button class="primary sm" onclick="applySavedPreset()">▶ 套用</button>
+      <button class="success sm" onclick="saveCurrentPreset()" title="把目前整套設定（含每台內顯/低顯存/幀率與全域開關）存成命名方案">💾 存目前這套</button>
+      <button class="sm" onclick="exportSelectedPreset()" title="複製純淨方案 JSON 分享給群友（自動剔除多撥IP、代理與分組，0隱私洩漏）">📤 分享</button>
+      <button class="sm" onclick="importPresetJson()" title="貼上群友分享的方案 JSON 並匯入">📥 匯入</button>
+      <button class="danger sm" onclick="deleteSavedPreset()" title="刪除目前選中的自訂方案">🗑️</button>
+    </div>
+  </div>
+
+  <!-- ⭐ 自訂同步分組 ＋ 全域多開偏好設定 -->
+  <div class="subbar">
+    <div class="tb-group">
+      <span style="color:#fcd34d;font-weight:700;">⭐ 我的分組：</span>
+      <span id="savedGroupsBar" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;"></span>
+      <input id="newTableGrpName" type="text" placeholder="分組名(例:商賈)" style="width:116px;padding:3px 7px;font-size:12px;" onkeydown="if(event.key==='Enter')saveSelectionAsGroup()" title="輸入分組名稱後按 Enter 或點右側按鈕儲存（留空自動命名為第N組；同名則更新）" />
+      <button class="sm" onclick="saveSelectionAsGroup()" title="把目前表格勾選的台號存成常用分組（與右邊框同步抽屜共用，免彈窗永不卡住）">💾 存勾選為分組</button>
+    </div>
+    <div class="tb-group">
+      <label class="chk-lbl" title="啟動遊戲小視窗全部預設靜音">
+        <input type="checkbox" id="setMute" checked onchange="saveGlobalSettings({mute_audio: this.checked})" /> 🔇 啟動靜音
+      </label>
+      <select id="setLayoutMode" onchange="changeLayoutMode(this.value)" title="自由切換：標準 9:16 比例（.record 免換算）或滿版純淨模式">
+        <option value="ld_1to1">📺 標準 9:16 比例（.record免換算）</option>
+        <option value="full">📱 滿版純淨模式（無頂部條）</option>
+      </select>
+      <select id="setWinPreset" onchange="saveGlobalSettings({win_preset: this.value})" title="啟動小視窗預設尺寸">
+        <option value="standard">視窗：標準 (424×620)</option>
+        <option value="compact">視窗：緊湊 (352×540)</option>
+        <option value="mini">視窗：迷你 (290×450)</option>
+      </select>
+      <select id="setInterval" onchange="saveGlobalSettings({batch_interval_ms: Number(this.value)})" title="批次啟動每台間隔時間">
+        <option value="500">啟動間隔 0.5秒</option>
+        <option value="1200" selected>啟動間隔 1.2秒</option>
+        <option value="3000">啟動間隔 3秒</option>
+        <option value="5000">啟動間隔 5秒</option>
+        <option value="10000">啟動間隔 10秒</option>
+      </select>
+      <label class="chk-lbl" title="每 60 秒背景巡檢，連 2 次離線自動重整網頁救回">
+        <input type="checkbox" id="setWatchdog" onchange="saveGlobalSettings({watchdog_enabled: this.checked})" /> 🛡️ 斷線守護
+      </label>
+      <label class="chk-lbl" title="精準擋外殼頁 1x1 Google 歸因追蹤像素，每台省 ~41MB 子行程（絕不碰遊戲與紅包！）">
+        <input type="checkbox" id="setBlockTrackers" checked onchange="saveGlobalSettings({block_trackers: this.checked})" /> 🧹 省RAM擋追蹤
+      </label>
+      <label class="chk-lbl" title="由 FUFU_ASSET_HOSTS 設定的 CDN 靜態資源快取（預設關閉；嚴格跳過登入與動態簽章！）">
+        <input type="checkbox" id="setSharedCache" checked onchange="saveGlobalSettings({shared_cache: this.checked})" /> 💾 共用快取 <span id="cacheBadge" style="color:#7dd3fc;">(0MB)</span>
+      </label>
+      <button class="sm" onclick="clearSharedCache()" title="遊戲大改版若遇靜態資源異常，可一鍵清空共用快取重新拉取">🧹清快取</button>
+      <label class="chk-lbl" title="切換至獨立純淨 Chromium＋Zero-Extension 免擴充注入（使用獨立 profiles_chromium 資料夾，永不污染原 Edge！）">
+        <input type="checkbox" id="setUseChromium" onchange="toggleUseChromium(this.checked)" /> 🚀 純淨Chromium(免擴充)
+      </label>
+      <label class="chk-lbl" title="階段 2-4 終極瘦身：按多撥 IP 自動分組，每 5 台共享 1 顆 GPU 行程立省 ~8.5GB RAM，虛擬 CDP 埠 19201~19225 100% 相容自動化腳本與抓封包！">
+        <input type="checkbox" id="setSharedGpuPool" onchange="toggleSharedGpuPool(this.checked)" /> 🧬 共享GPU池(5台1GPU)
+      </label>
+      <label class="chk-lbl" title="自動把工作列上所有遊戲視窗整合成單一圖標群組，點開再選哪一台！">
+        <input type="checkbox" id="setGroupTaskbar" checked onchange="saveGlobalSettings({group_taskbar: this.checked})" /> 🧩 合併工作列圖標
+      </label>
+      <label class="chk-lbl" title="預設只綁定本機 127.0.0.1（外網 Cloudflare 照常可用）；若需同 Wi-Fi 區網直連再開啟並重啟核心">
+        <input type="checkbox" id="setListenLan" onchange="saveGlobalSettings({listen_lan: this.checked})" /> 🌐 區網開放
+      </label>
+      <label class="chk-lbl" title="沒在看的背景掛機視窗自動降為低幀省電降溫；點回前景、跑腳本、播錄製、遠端觀看自動秒恢復原幀率！">
+        <input type="checkbox" id="setAutoBgFps" checked onchange="saveGlobalSettings({auto_bg_fps: this.checked})" /> 🔋 背景降幀
+      </label>
+      <select id="setBgFps" onchange="saveGlobalSettings({bg_fps: Number(this.value)})" title="背景掛機省電幀率">
+        <option value="1">背景 1F (極省)</option>
+        <option value="2" selected>背景 2F (推薦)</option>
+        <option value="3">背景 3F</option>
+        <option value="5">背景 5F</option>
+      </select>
+      <select id="batchFps">
+        <option value="5">鎖 5 幀</option>
+        <option value="10" selected>鎖 10 幀</option>
+        <option value="15">鎖 15 幀</option>
+        <option value="30">鎖 30 幀</option>
+        <option value="60">60 幀</option>
+      </select>
+      <button class="sm" onclick="batchSetFps()">套用幀率</button>
+      <button class="sm" onclick="batchSetLowDpr(true)" title="批量開啟 1.0x 低顯存模式（顯存立砍一半以上，重開各台後生效！）">🧊 批量開低顯存</button>
+      <button class="sm" onclick="batchSetLowDpr(false)" title="批量關閉低顯存模式（恢復系統 DPI 清晰度）">✨ 關低顯存</button>
+      <button class="success sm" id="btnBatchIgpuOn" onclick="batchSetIgpu(true)" title="批量將勾選台導流至內顯（吃系統 RAM，完全不佔獨顯顯存！重開該台生效）">🟢 切內顯(省獨顯)</button>
+      <button class="sm" id="btnBatchIgpuOff" onclick="batchSetIgpu(false)" title="批量切回獨立顯卡（重開該台生效）">🎮 切獨顯</button>
+    </div>
+  </div>
+
+  <!-- 🤖 批次併發排隊跑自動化腳本 ＋ 📼 原生播放雷電 35 個 .record -->
+  <div class="subbar">
+    <div class="tb-group">
+      <span style="color:#d8b4fe;font-weight:700;">🤖 批次跑自動化腳本：</span>
+      <select id="batchScriptSel" style="max-width:210px;"></select>
+      <span style="color:var(--muted);">併發</span>
+      <input type="number" id="setMaxConc" min="1" max="35" value="5" style="width:52px;padding:3px 6px;" onchange="saveGlobalSettings({max_concurrent_scripts: Number(this.value)})" title="同時最多幾台並跑，跑完自動補下一台" />
+      <span style="color:var(--muted);">台</span>
+      <button class="purple sm" onclick="batchRunScript()">▶ 勾選台排隊開跑</button>
+      <button class="danger sm" onclick="stopAllScripts()">⏹ 全停腳本</button>
+    </div>
+    <div class="tb-group">
+      <span style="color:#38bdf8;font-weight:700;">📼 操作錄製(.record)：</span>
+      <select id="batchLdRecSel" style="max-width:190px;"><option value="">載入中...</option></select>
+      <select id="batchLdSpeed" title="播放倍速">
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="4">4x</option>
+      </select>
+      <select id="batchLdMode" title="播放模式" onchange="document.getElementById('batchLdLoops').disabled = (this.value === 'infinite')">
+        <option value="count">指定次數</option>
+        <option value="infinite">♾️無限循環</option>
+      </select>
+      <input type="number" id="batchLdLoops" min="1" max="9999" value="1" style="width:52px;padding:3px 6px;" title="循環次數" />
+      <span style="color:var(--muted);">次</span>
+      <button class="primary sm" onclick="batchPlayLdRec()">▶ 勾選台播錄製</button>
+      <button class="danger sm" onclick="batchStopLdRec()">⏹ 停錄製</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:34px;"><input type="checkbox" id="chkAll" onchange="toggleAll(this.checked)" /></th>
+          <th style="width:62px;">台號</th>
+          <th style="width:130px;">備註名稱</th>
+          <th style="width:165px;">目標網址 (留空用預設)</th>
+          <th style="width:120px;">多撥線出口</th>
+          <th style="width:155px;">自訂代理（無多撥用）</th>
+          <th style="width:74px;">鎖幀</th>
+          <th style="width:54px;">低顯存</th>
+          <th style="width:60px;" title="勾選＝走省電內顯 (iGPU，零佔獨顯顯存)；不勾＝走獨立顯卡 (dGPU)">走內顯</th>
+          <th style="width:118px;">狀態 / RAM</th>
+          <th style="width:190px;">⚡ 即時活動（腳本/錄製/同步）</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="instBody"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ====== 分頁 2：單窗操控 ＋ 雷電風格右邊框掛載 ====== -->
+<section class="page" id="pageOs">
+  <div class="oslink-layout">
+    <!-- 左：運行中機台列表 -->
+    <aside class="os-sidebar">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;display:flex;justify-content:space-between;">
+        <span>運行中機台</span>
+        <a href="javascript:refreshOverview()" style="color:var(--accent);text-decoration:none;">刷新</a>
+      </div>
+      <div id="osList"></div>
+    </aside>
+
+    <!-- 中：直屏視窗 ＋ 緊貼右邊框的雷電直立功能欄 -->
+    <div class="os-center">
+      <div class="os-status" id="osStatus">
+        <span>請先在「多開器列表」啟動任一台機台</span>
+      </div>
+
+      <div class="phone-frame">
+        <div class="screen-wrap" id="screenWrap">
+          <canvas id="liveImg" aria-label="一對一即時畫面"></canvas>
+        </div>
+
+        <!-- 雷電模擬器風格：緊貼右邊框直立功能欄 -->
+        <div class="edge-dock">
+          <button class="dock-btn active" id="dockScript" title="掛載自動化腳本教本" onclick="openDrawer('script')">
+            <span>🤖</span><span class="lbl">腳本</span>
+            <span class="dock-badge bot" id="badgeBot">跑</span>
+          </button>
+          <button class="dock-btn" id="dockSync" title="一控多同步選擇" onclick="openDrawer('sync')">
+            <span>🔗</span><span class="lbl">同步</span>
+            <span class="dock-badge" id="badgeSync">1控1</span>
+          </button>
+          <button class="dock-btn" id="dockFps" title="幀率與畫面設定" onclick="openDrawer('fps')">
+            <span>⚡</span><span class="lbl">鎖幀</span>
+          </button>
+          <button class="dock-btn" title="把此實體小視窗拉到桌面最前面" onclick="frontOs()">
+            <span>🪟</span><span class="lbl">置頂</span>
+          </button>
+          <button class="dock-btn" title="返回 / 上一頁" onclick="backOs()">
+            <span>⬅</span><span class="lbl">返回</span>
+          </button>
+          <button class="dock-btn" title="重整此台遊戲網頁" onclick="reloadOs()">
+            <span>↻</span><span class="lbl">重整</span>
+          </button>
+          <button class="dock-btn" title="切換上一台" onclick="stepOs(-1)">
+            <span>◀</span><span class="lbl">上台</span>
+          </button>
+          <button class="dock-btn" title="切換下一台" onclick="stepOs(1)">
+            <span>▶</span><span class="lbl">下台</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="input-row">
+        <input id="txtInput" type="text" placeholder="點完畫面直接敲鍵盤打字，或貼在這裡送出..." onkeydown="if(event.key==='Enter') sendOsText()" />
+        <button class="primary sm" onclick="sendOsText()">送出文字</button>
+        <button class="sm" onclick="sendOsKey('Backspace')">⌫</button>
+        <button class="sm" onclick="sendOsKey('Enter')">↵</button>
+      </div>
+    </div>
+
+    <!-- 右：邊框掛載功能抽屜（自動化腳本腳本 / 同步選擇 / 鎖幀） -->
+    <aside class="dock-drawer" id="dockDrawer">
+      <div class="drawer-tabs">
+        <div class="drawer-tab active" id="dtabScript" onclick="openDrawer('script')">🤖 自動化腳本</div>
+        <div class="drawer-tab" id="dtabSync" onclick="openDrawer('sync')">🔗 同步</div>
+        <div class="drawer-tab" id="dtabFps" onclick="openDrawer('fps')">⚡ 幀率</div>
+        <button class="sm mobile-close-drawer" style="margin:4px;" onclick="closeMobileDrawer()">✕ 回到畫面</button>
+      </div>
+
+      <!-- 抽屜 1：自動化腳本單台/同步直插 -->
+      <div class="drawer-body active" id="dbodyScript">
+        <div class="section-box">
+          <div class="section-title">
+            <span>選擇自動化腳本教本（直讀 config.json）</span>
+            <button class="sm" onclick="loadScripts()">🔄 重載</button>
+          </div>
+          <select id="scriptSelect" style="width:100%;" onchange="renderScriptParams()"></select>
+          <div id="scriptDesc" style="font-size:11.5px;color:var(--muted);"></div>
+          <div class="param-grid" id="scriptParams"></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+            <button class="success sm" style="flex:1;" onclick="runScriptOn(false, false)">▶ 單台開跑</button>
+            <button class="purple sm" style="flex:1;" onclick="runScriptOn(true, false)">▶ 同步台全跑</button>
+            <button class="sm" id="btnReadOnly" style="display:none;" onclick="runScriptOn(false, true)">👁️ 只讀</button>
+            <button class="danger sm" onclick="stopScriptCurrent()">⏹ 停止</button>
+          </div>
+        </div>
+
+        <div class="section-box" style="flex:1;min-height:0;">
+          <div class="section-title">
+            <span id="logTitle">即時執行日誌</span>
+            <span id="logState" style="color:var(--muted);font-weight:400;">待命中</span>
+          </div>
+          <div class="log-box" id="logBox">尚未執行教本。選好上方教本點「▶ 單台開跑」，即可在這裡即時觀看腳本輸出！</div>
+        </div>
+      </div>
+
+      <!-- 抽屜 2：雷電風格一控多同步選擇 -->
+      <div class="drawer-body" id="dbodySync">
+        <div class="section-box">
+          <div class="section-title">
+            <span>⭐ 已儲存同步分組（點擊秒勾選）</span>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <input id="newOsGrpName" type="text" placeholder="分組名" style="width:88px;padding:2px 6px;font-size:11px;" onkeydown="if(event.key==='Enter')saveOsSyncAsGroup()" />
+              <button class="sm" onclick="saveOsSyncAsGroup()">💾 存分組</button>
+            </div>
+          </div>
+          <div id="osSyncGroups" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        </div>
+        <div class="section-box">
+          <div class="section-title">
+            <span>一控多背景同步選擇</span>
+            <div style="display:flex;gap:4px;">
+              <button class="sm" onclick="syncSelectAll()">全選在線</button>
+              <button class="sm" onclick="syncClearAll()">清空</button>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">
+            主控：<b id="syncMasterLbl" style="color:var(--accent);">#---</b>。勾選下方從機後，你在左邊畫面上點擊或滑動，勾選的機台會毫秒級在背景同步執行！
+          </div>
+          <div class="sync-grid" id="syncGrid"></div>
+        </div>
+      </div>
+
+      <!-- 抽屜 3：鎖幀與遠端串流速度 -->
+      <div class="drawer-body" id="dbodyFps">
+        <div class="section-box">
+          <div class="section-title"><span>本台遊戲鎖幀（Cocos 即時生效）</span></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="sm" onclick="setCurFps(5)">5 FPS (極省)</button>
+            <button class="sm primary" onclick="setCurFps(10)">10 FPS (推薦)</button>
+            <button class="sm" onclick="setCurFps(15)">15 FPS</button>
+            <button class="sm" onclick="setCurFps(30)">30 FPS</button>
+            <button class="sm" onclick="setCurFps(60)">60 FPS</button>
+          </div>
+        </div>
+        <div class="section-box">
+          <div class="section-title"><span>遠端單窗畫面刷新速度</span></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="sm" onclick="setStreamMs(600)">省電 (1.6 FPS)</button>
+            <button class="sm primary" onclick="setStreamMs(220)">標準 (4.5 FPS)</button>
+            <button class="sm" onclick="setStreamMs(125)">流暢 (8 FPS)</button>
+            <button class="sm success" onclick="setStreamMs(85)">🚀 超順 (11 FPS)</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ====== 分頁 3：類 OSLink 外網通道 ＋ 單台授權分享連結管理 ====== -->
+<section class="page" id="pageShare">
+  <div class="share-layout">
+    <!-- 頂部：Cloudflare 外網加密通道一鍵開關 -->
+    <div class="section-box">
+      <div class="section-title">
+        <span>🌐 外網加密通道（手機 4G/5G 與外網朋友免設定直連）</span>
+        <span id="tunnelBadge" class="status-pill off">○ 未啟動外網通道</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button class="success" id="btnTunnelStart" onclick="startTunnel()">▶ 一鍵開啟外網通道 (Cloudflare)</button>
+        <button class="danger" id="btnTunnelStop" onclick="stopTunnel()" style="display:none;">⏹ 關閉外網通道</button>
+        <button class="sm" onclick="setCustomTunnelUrl()" title="如果你有自己的固定網域 (Cloudflare Named Tunnel)，可在這裡綁定">🔧 綁定自訂固定網域</button>
+        <button class="sm" onclick="refreshShares()">🔄 刷新狀態</button>
+      </div>
+      <div id="tunnelUrlWrap" style="display:none;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div class="share-url-box" style="flex:1;min-width:240px;">
+          <span style="color:#94a3b8;">管理員遠端用：</span>
+          <span id="tunnelHostUrl" style="flex:1;"></span>
+          <button class="sm primary" onclick="copyText(document.getElementById('tunnelHostUrl').textContent, '已複製主控台外網網址！手機打開輸入通行碼即可全控')">📋 複製</button>
+        </div>
+        <span style="font-size:12px;color:var(--muted);">🔑 使用者自己遠端登入通行碼見 <code>.\\fufu_remote_pass.txt</code>（朋友的分享連結免通行碼且嚴格隔離！）</span>
+      </div>
+      <div id="tunnelHint" style="font-size:12px;color:var(--muted);">
+        💡 點擊「▶ 一鍵開啟外網通道」約 3 秒會取得免費 HTTPS 加密網址；下方所有「朋友分享連結」會自動套用此外網網址，直接貼給 LINE / Discord 朋友用手機瀏覽器點開就能玩！
+      </div>
+    </div>
+
+    <div class="share-grid">
+      <!-- 左：建立 / 編輯授權小房間 -->
+      <div class="section-box">
+        <div class="section-title">
+          <span id="shareFormTitle">🏠 建立授權小房間（可房內同步 ＋ 跑腳本，鐵壁隔離！）</span>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button class="sm" onclick="sharePickPreset([37,38,39,40], '37-40 同步小房')">秒選 37-40</button>
+            <button class="sm" onclick="sharePickPreset([34,35], '34+35 朋友小房')">秒選 34+35</button>
+            <button class="sm" onclick="sharePickFromTable()">帶入列表勾選</button>
+            <button class="sm" onclick="sharePickIds.clear(); renderSharePicker();">清空</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input id="shareLabel" type="text" placeholder="小房間名稱（例：37-40 同步刷活小房）" style="flex:1;min-width:160px;" />
+          <select id="shareCtrl">
+            <option value="true" selected>🎮 可手動操控（點/滑/打字）</option>
+            <option value="false">👁️ 僅觀戰唯讀（不可點畫面）</option>
+          </select>
+          <select id="shareTtl">
+            <option value="2">2 小時有效</option>
+            <option value="24" selected>24 小時有效</option>
+            <option value="168">7 天有效</option>
+            <option value="720">30 天有效</option>
+            <option value="0">♾️ 永久有效（手動收回）</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select id="sharePassMode" onchange="onSharePassModeChange()" title="選擇門禁安全等級">
+            <option value="timed" selected>⏱️ 1小時限時入場碼（最安全：逾時關門不給試）</option>
+            <option value="fixed">🔑 固定密碼</option>
+            <option value="open">🔓 免密碼直進</option>
+          </select>
+          <input id="sharePass" type="text" placeholder="留空自動生 6 碼隨機入場碼" style="width:190px;" title="限時模式可留空自動生成 6 碼隨機數字；固定模式請自訂密碼" />
+          <label class="chk-lbl" title="允許被分享者在「本小房間內的機台」執行自動化腳本教本與 .record 錄製檔（絕碰不到房外其他台！）">
+            <input type="checkbox" id="shareCanScripts" checked /> 🤖 允許用腳本 &amp; .record 錄製
+          </label>
+          <label class="chk-lbl" title="允許被分享者在「本小房間內的機台」開啟一控多同步（例如點 #037 同時帶動 #038~#040！）">
+            <input type="checkbox" id="shareCanSync" checked /> 🔗 允許房內一控多同步
+          </label>
+        </div>
+        <div style="font-size:12px;color:var(--muted);">
+          勾選要放進這間小房間的台號（對方<strong>只能看到並操作這幾台</strong>，完全看不到其他台或主控台）：
+        </div>
+        <div class="share-pick-grid" id="sharePickGrid"></div>
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:4px;flex-wrap:wrap;">
+          <span id="sharePickCount" style="font-size:12px;color:#7dd3fc;">已選 0 台</span>
+          <div style="display:flex;gap:6px;">
+            <button class="sm" id="btnCancelEditRoom" style="display:none;" onclick="cancelEditShareRoom()">取消編輯</button>
+            <button class="success" id="btnSubmitShareRoom" onclick="submitShareRoom()">✨ 建立小房間並複製連結</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右：已發出連結與即時訪客狀態 -->
+      <div class="section-box">
+        <div class="section-title">
+          <span>📋 已發出的分享連結（即時在線燈 ＋ 一鍵收回踢線）</span>
+          <span id="shareTotalCount" style="color:var(--muted);font-weight:400;">0 條</span>
+        </div>
+        <div id="shareList" style="display:flex;flex-direction:column;gap:8px;max-height:460px;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<!-- 手機版 OSLink 風格可拖曳懸浮球＋快捷選單 -->
+<div id="osFloatBall" title="點開控制選單 / 拖曳移動位置">🦊</div>
+<div id="osFloatMenu">
+  <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;">
+    <strong id="fmStatus">機台 #---</strong>
+    <button class="sm" onclick="toggleFloatMenu(false)">✕ 收起</button>
+  </div>
+  <div style="display:flex;gap:6px;align-items:center;">
+    <button class="sm" onclick="stepOs(-1)">◀ 上一台</button>
+    <select id="fmMachineSel" style="flex:1;" onchange="selectOs(Number(this.value))"></select>
+    <button class="sm" onclick="stepOs(1)">下一台 ▶</button>
+  </div>
+  <div class="fm-grid">
+    <button class="fm-btn" onclick="toggleFloatMenu(false); openDrawer('script')"><span class="ic">🤖</span>自動化腳本</button>
+    <button class="fm-btn" onclick="toggleFloatMenu(false); openDrawer('sync')"><span class="ic">🔗</span>同步</button>
+    <button class="fm-btn" onclick="toggleFloatMenu(false); openDrawer('fps')"><span class="ic">⚡</span>鎖幀</button>
+    <button class="fm-btn" onclick="backOs(); toggleFloatMenu(false)"><span class="ic">⬅</span>返回</button>
+    <button class="fm-btn" onclick="reloadOs(); toggleFloatMenu(false)"><span class="ic">↻</span>重整</button>
+    <button class="fm-btn" onclick="toggleFloatMenu(false); switchTab('mgr')"><span class="ic">🖥️</span>多開列表</button>
+    <button class="fm-btn" onclick="setStreamMs(120); toggleFloatMenu(false)"><span class="ic">🚀</span>極速8F</button>
+    <button class="fm-btn" onclick="setStreamMs(250); toggleFloatMenu(false)"><span class="ic">📶</span>標準4F</button>
+    <button class="fm-btn" onclick="frontOs(); toggleFloatMenu(false)"><span class="ic">🪟</span>桌面置頂</button>
+  </div>
+  <div style="display:flex;gap:6px;">
+    <input id="fmTxt" type="text" placeholder="遠端輸入文字..." style="flex:1;" onkeydown="if(event.key==='Enter') sendFmText()" />
+    <button class="primary sm" onclick="sendFmText()">送出</button>
+    <button class="sm" onclick="sendOsKey('Backspace')">⌫</button>
+  </div>
+</div>
+
+<script>
+let overview = { wans: [], instances: [], running_count: 0, total_ram_mb: 0, settings: null };
+let globalSettings = {
+  mute_audio: true, batch_interval_ms: 1200, win_preset: 'standard',
+  tile_cols: 6, max_concurrent_scripts: 5, watchdog_enabled: false,
+  sync_groups: [{ name: '第一組', ids: [3, 11, 24, 25] }]
+};
+let bossHidden = false;
+let ldRecords = [];
+let scriptDefs = [];
+let scriptTasks = {}; // idx -> RunningScriptSummary
+let selectedIds = new Set();
+let curTab = 'mgr';
+let curDrawer = 'script';
+let osIdx = null;
+let syncTargets = new Set();
+let streamMs = 250;
+let streamTimer = null;
+let healthTimer = null;
+let logTimer = null;
+let loadingImg = false;
+let dragStart = null;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => t.style.display = 'none', 2800);
+}
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function api(url, body) {
+  const opt = { headers: { 'X-Fufu-CSRF': '1' } };
+  if (body) {
+    opt.method = 'POST';
+    opt.headers['Content-Type'] = 'application/json';
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, opt);
+  if (r.status === 401) { location.reload(); return { ok: false, error: '需要遠端驗證' }; }
+  try { return await r.json(); } catch (e) { return { ok: false, error: `HTTP ${r.status}` }; }
+}
+
+function switchTab(t) {
+  curTab = t;
+  document.getElementById('tabMgr').classList.toggle('active', t === 'mgr');
+  document.getElementById('tabOs').classList.toggle('active', t === 'os');
+  const tSh = document.getElementById('tabShare');
+  if (tSh) tSh.classList.toggle('active', t === 'share');
+  document.getElementById('pageMgr').classList.toggle('active', t === 'mgr');
+  document.getElementById('pageOs').classList.toggle('active', t === 'os');
+  const pSh = document.getElementById('pageShare');
+  if (pSh) pSh.classList.toggle('active', t === 'share');
+  document.body.classList.toggle('mobile-full', t === 'os' && window.innerWidth <= 780);
+  if (t === 'os') {
+    renderOsSidebar();
+    const running = overview.instances.filter(x => x.running);
+    if ((osIdx === null || !running.some(x => x.idx === osIdx)) && running.length > 0) {
+      selectOs(running[0].idx);
+    }
+    startOsTimers();
+  } else {
+    toggleFloatMenu(false);
+    stopOsTimers();
+    if (t === 'share') {
+      renderSharePicker();
+      refreshShares();
+    }
+  }
+}
+
+function toggleFloatMenu(force) {
+  const m = document.getElementById('osFloatMenu');
+  if (typeof force === 'boolean') m.classList.toggle('open', force);
+  else m.classList.toggle('open');
+  if (m.classList.contains('open')) {
+    const sel = document.getElementById('fmMachineSel');
+    const running = overview.instances.filter(x => x.running);
+    sel.innerHTML = '';
+    for (const x of running) {
+      const o = document.createElement('option');
+      o.value = x.idx;
+      o.textContent = `#${String(x.idx).padStart(3,'0')} ${x.note} (IP${x.wan})`;
+      if (x.idx === osIdx) o.selected = true;
+      sel.appendChild(o);
+    }
+    document.getElementById('fmStatus').textContent = osIdx !== null ? `目前：#${String(osIdx).padStart(3,'0')}` : '無在線機台';
+  }
+}
+
+async function sendFmText() {
+  const el = document.getElementById('fmTxt');
+  if (!el.value || osIdx === null) return;
+  await api('/api/text', { idx: osIdx, text: el.value });
+  el.value = '';
+  setTimeout(pullFrame, 120);
+}
+
+// 讓手機版懸浮球支援自由拖曳（不擋任何遊戲按鈕）
+(function initFloatBall() {
+  const ball = document.getElementById('osFloatBall');
+  let dragging = false, moved = false, sx = 0, sy = 0, bx = 0, by = 0;
+  ball.addEventListener('pointerdown', (e) => {
+    dragging = true; moved = false;
+    sx = e.clientX; sy = e.clientY;
+    const r = ball.getBoundingClientRect();
+    bx = r.left; by = r.top;
+    ball.setPointerCapture(e.pointerId);
+  });
+  ball.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.hypot(dx, dy) > 6) moved = true;
+    if (moved) {
+      ball.style.left = Math.max(4, Math.min(window.innerWidth - 50, bx + dx)) + 'px';
+      ball.style.top = Math.max(4, Math.min(window.innerHeight - 50, by + dy)) + 'px';
+      ball.style.right = 'auto';
+    }
+  });
+  ball.addEventListener('pointerup', () => {
+    dragging = false;
+    if (!moved) toggleFloatMenu();
+  });
+})();
+
+function openDrawer(name) {
+  curDrawer = name;
+  for (const k of ['script','sync','fps']) {
+    const cap = k[0].toUpperCase() + k.slice(1);
+    document.getElementById('dock' + cap).classList.toggle('active', k === name);
+    document.getElementById('dtab' + cap).classList.toggle('active', k === name);
+    document.getElementById('dbody' + cap).classList.toggle('active', k === name);
+  }
+  if (window.innerWidth <= 780) {
+    document.getElementById('dockDrawer').classList.add('mobile-open');
+  }
+}
+
+function closeMobileDrawer() {
+  document.getElementById('dockDrawer').classList.remove('mobile-open');
+}
+
+async function loadScripts() {
+  const data = await api('/api/scripts');
+  scriptDefs = data.scripts || [];
+  scriptTasks = {};
+  for (const t of (data.tasks || [])) scriptTasks[t.idx] = t;
+
+  const sel = document.getElementById('scriptSelect');
+  const bsel = document.getElementById('batchScriptSel');
+  const prev = sel.value;
+  const bprev = bsel ? bsel.value : '';
+  sel.innerHTML = '';
+  if (bsel) bsel.innerHTML = '';
+  for (const s of scriptDefs) {
+    const label = s.id >= 10000 ? s.name : `#${s.id + 1} ${s.name}`;
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = label;
+    sel.appendChild(opt);
+    if (bsel) {
+      const opt2 = document.createElement('option');
+      opt2.value = s.id;
+      opt2.textContent = label;
+      bsel.appendChild(opt2);
+    }
+  }
+  if (prev && scriptDefs.some(s => String(s.id) === prev)) sel.value = prev;
+  if (bsel && bprev && scriptDefs.some(s => String(s.id) === bprev)) bsel.value = bprev;
+  renderScriptParams();
+  renderTable();
+  if (curTab === 'os') renderOsSidebar();
+}
+
+function renderScriptParams() {
+  const sel = document.getElementById('scriptSelect');
+  const def = scriptDefs.find(s => String(s.id) === sel.value);
+  const descEl = document.getElementById('scriptDesc');
+  const grid = document.getElementById('scriptParams');
+  const btnRO = document.getElementById('btnReadOnly');
+  grid.innerHTML = '';
+  if (!def) { descEl.textContent = ''; btnRO.style.display = 'none'; return; }
+  descEl.textContent = def.desc || '';
+  btnRO.style.display = (def.read_args && def.read_args.trim()) ? 'inline-block' : 'none';
+  for (const p of (def.params || [])) {
+    const d = document.createElement('div');
+    d.className = 'param-item';
+    d.innerHTML = `<label>${escHtml(p.label)} (${escHtml(p.key)})</label><input id="sp_${escHtml(p.key)}" type="text" value="${escHtml(p.default ?? '')}" />`;
+    grid.appendChild(d);
+  }
+}
+
+function collectScriptParams() {
+  const sel = document.getElementById('scriptSelect');
+  const def = scriptDefs.find(s => String(s.id) === sel.value);
+  const out = {};
+  if (!def) return out;
+  for (const p of (def.params || [])) {
+    const el = document.getElementById('sp_' + p.key);
+    if (el) out[p.key] = el.value;
+  }
+  return out;
+}
+
+async function runScriptOn(withSync, readOnly) {
+  if (osIdx === null) return toast('請先選擇一台運行中的機台');
+  const script_id = Number(document.getElementById('scriptSelect').value);
+  const ids = withSync ? [osIdx, ...Array.from(syncTargets)] : [osIdx];
+  const params = collectScriptParams();
+  const r = await api('/api/script/run', { ids, script_id, params, read_only: readOnly });
+  const okCnt = (r.results || []).filter(x => x.ok).length;
+  const errs = (r.results || []).filter(x => !x.ok);
+  if (errs.length) alert(errs.map(e => `#${e.idx}: ${e.err}`).join('\n'));
+  toast(`已在 ${okCnt} 台啟動自動化腳本教本！`);
+  pullScriptLog();
+  loadScripts();
+}
+
+async function stopScriptCurrent() {
+  if (osIdx === null) return;
+  await api('/api/script/stop', { ids: [osIdx] });
+  toast(`已停止 #${String(osIdx).padStart(3,'0')} 的教本`);
+  pullScriptLog();
+  loadScripts();
+}
+
+async function pullScriptLog() {
+  if (osIdx === null) return;
+  const d = await api(`/api/script/log/${osIdx}`);
+  const box = document.getElementById('logBox');
+  const title = document.getElementById('logTitle');
+  const st = document.getElementById('logState');
+  const badge = document.getElementById('badgeBot');
+  if (!d.has_task) {
+    title.textContent = `#${String(osIdx).padStart(3,'0')} 即時執行日誌`;
+    st.textContent = '待命中';
+    st.style.color = 'var(--muted)';
+    badge.classList.remove('show');
+    return;
+  }
+  title.textContent = `#${String(osIdx).padStart(3,'0')} · ${d.script_name}`;
+  if (d.running) {
+    st.textContent = `● 執行中 (PID ${d.pid || ''})`;
+    st.style.color = '#4ade80';
+    badge.classList.add('show');
+  } else {
+    st.textContent = `已結束 (exit=${d.exit_code})`;
+    st.style.color = '#f59e0b';
+    badge.classList.remove('show');
+  }
+  const atBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+  box.textContent = (d.lines || []).join('\n');
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function refreshOverview() {
+  overview = await api('/api/overview');
+  const sc = await api('/api/scripts');
+  scriptTasks = {};
+  for (const t of (sc.tasks || [])) scriptTasks[t.idx] = t;
+
+  const gb = (overview.total_ram_mb / 1024).toFixed(2);
+  const ldEst = (overview.running_count * 2.5).toFixed(1);
+  document.getElementById('statPill').textContent =
+    `運行 ${overview.running_count} / ${overview.instances.length} 台 · 實佔 ${gb} GB RAM (傳統模擬器約 ${ldEst} GB)`;
+  if (overview.settings) {
+    globalSettings = overview.settings;
+    applySettingsUI();
+  }
+  renderHardwareAndPresets();
+  renderWans();
+  renderSavedGroups();
+  renderTable();
+  if (curTab === 'os') renderOsSidebar();
+}
+
+function renderHardwareAndPresets() {
+  const hw = overview.hardware;
+  const sumEl = document.getElementById('hwSummary');
+  if (hw && sumEl) {
+    const gpuParts = [];
+    if (hw.dgpu_name) {
+      const vgb = (hw.dgpu_vram_mb / 1024).toFixed(0);
+      gpuParts.push(`${hw.dgpu_name.replace('NVIDIA GeForce ', '').replace('AMD ', '')} (${vgb}G)`);
+    }
+    if (hw.igpu_name) {
+      gpuParts.push(`內顯 ${hw.igpu_name.replace('(TM)', '')}`);
+    }
+    const gpuTxt = gpuParts.length ? gpuParts.join(' + ') : '未偵測到獨立GPU';
+    sumEl.textContent = `🧙 ${hw.cpu_threads}T · RAM ${hw.total_ram_gb}G · ${gpuTxt}`;
+    sumEl.title = `${hw.recommend_title}：${hw.recommend_reason}`;
+
+    const btnMap = [
+      ['dual_gpu', 'btnPresetDual', '⚖️ 雙卡分流'],
+      ['junk_single_gpu', 'btnPresetJunk', '🧱 洋垃圾單卡'],
+      ['low_ram', 'btnPresetLowRam', '🪶 低配省RAM'],
+      ['high_spec', 'btnPresetHigh', '🚀 高配清晰'],
+    ];
+    for (const [pid, bid, baseLbl] of btnMap) {
+      const btn = document.getElementById(bid);
+      if (!btn) continue;
+      const isRec = hw.recommended_preset === pid;
+      btn.classList.toggle('rec-btn', isRec);
+      btn.textContent = isRec ? `${baseLbl} ⭐推薦` : baseLbl;
+      if (pid === 'dual_gpu') {
+        btn.classList.toggle('dim-btn', !hw.dual_gpu_ready);
+        if (!hw.dual_gpu_ready) {
+          btn.title = '本機未偵測到「內顯＋獨顯」雙卡架構（單卡洋垃圾請改點「🧱 洋垃圾單卡」）';
+        }
+      }
+    }
+    const igBtn = document.getElementById('btnBatchIgpuOn');
+    if (igBtn) {
+      igBtn.classList.toggle('dim-btn', !hw.dual_gpu_ready);
+      if (!hw.dual_gpu_ready) {
+        igBtn.title = '本機未偵測到內顯＋獨顯雙卡，切內顯不會分流（建議直接用「🧱 洋垃圾單卡」預設）';
+      }
+    }
+  }
+
+  const sel = document.getElementById('savedPresetSel');
+  if (sel) {
+    const list = overview.presets || [];
+    const prev = sel.value;
+    sel.innerHTML = '';
+    if (!list.length) {
+      sel.innerHTML = '<option value="">（尚未存自訂方案）</option>';
+    } else {
+      for (const p of list) {
+        const opt = document.createElement('option');
+        opt.value = p.name;
+        const igCnt = Object.values(p.instances || {}).filter(x => x && x.use_igpu).length;
+        const extra = p.desc ? ` · ${p.desc}` : (igCnt > 0 ? ` · 內顯${igCnt}台` : '');
+        opt.textContent = `${p.name}${extra}`;
+        sel.appendChild(opt);
+      }
+      if (prev && list.some(p => p.name === prev)) sel.value = prev;
+    }
+  }
+}
+
+async function refreshHardware() {
+  const r = await api('/api/hardware');
+  if (r.ok && r.hardware) {
+    overview.hardware = r.hardware;
+    renderHardwareAndPresets();
+    toast(`🧙 硬體重檢完成！推薦：${r.hardware.recommend_title}`);
+  }
+}
+
+async function applyBuiltinPreset(presetId) {
+  let igpuRatio = null;
+  if (presetId === 'dual_gpu' && overview.hardware && overview.hardware.dual_gpu_ready) {
+    const ans = prompt(
+      `⚖️ 雙卡分流（${overview.hardware.igpu_name} ＋ ${overview.hardware.dgpu_name}）\n\n輸入要交給內顯分攤的比例（0~100%）：\n• 60 = 均衡推薦（例：25台約 15內顯 + 10獨顯）\n• 80 = 極致省獨顯（例：25台約 20內顯 + 5獨顯）\n• 100 = 全部交給內顯（獨顯 0 佔用）`,
+      '60'
+    );
+    if (ans === null) return;
+    const num = parseInt(ans, 10);
+    if (isNaN(num) || num < 0 || num > 100) return toast('⚠️ 請輸入 0~100 的數字');
+    igpuRatio = num;
+  } else {
+    const names = {
+      dual_gpu: '⚖️ 雙卡分流',
+      junk_single_gpu: '🧱 洋垃圾單卡多開',
+      low_ram: '🪶 低配省記憶體（開啟共享GPU池）',
+      high_spec: '🚀 高配獨顯流暢',
+    };
+    if (!confirm(`確定套用一鍵預設「${names[presetId] || presetId}」嗎？\n（只會調整效能/低顯存/內顯/幀率，不會動到你的分組、備註與多撥 IP）`)) return;
+  }
+  const r = await api('/api/preset/apply_builtin', { preset_id: presetId, igpu_ratio: igpuRatio });
+  if (r.ok) {
+    toast(r.msg || '✅ 已套用預設方案');
+    refreshOverview();
+  } else {
+    toast('❌ ' + (r.error || '套用失敗'));
+  }
+}
+
+async function saveCurrentPreset() {
+  const igCnt = (overview.instances || []).filter(x => x.use_igpu).length;
+  const defName = igCnt > 0 ? `我的特調(${igCnt}內顯)` : '我的日常方案';
+  const name = prompt('為目前整套設定輸入方案名稱（含全域開關＋每台內顯/低顯存/幀率）：', defName);
+  if (!name || !name.trim()) return;
+  const desc = prompt('可選備註（例如：15內顯+10獨顯 10FPS 省顯存）：', '') || '';
+  const r = await api('/api/preset/save', { name: name.trim(), desc: desc.trim() });
+  if (r.ok) {
+    overview.presets = r.presets || overview.presets;
+    renderHardwareAndPresets();
+    const sel = document.getElementById('savedPresetSel');
+    if (sel) sel.value = name.trim();
+    toast(`💾 已儲存方案「${name.trim()}」！之後隨時可一鍵切回`);
+  } else {
+    toast('❌ ' + (r.error || '儲存失敗'));
+  }
+}
+
+async function applySavedPreset() {
+  const sel = document.getElementById('savedPresetSel');
+  const name = sel ? sel.value : '';
+  if (!name) return toast('請先儲存或選擇一個自訂方案！');
+  const r = await api('/api/preset/apply', { name });
+  if (r.ok) {
+    toast(r.msg || `✅ 已套用方案「${name}」`);
+    refreshOverview();
+  } else {
+    toast('❌ ' + (r.error || '套用失敗'));
+  }
+}
+
+async function exportSelectedPreset() {
+  const sel = document.getElementById('savedPresetSel');
+  const name = sel ? sel.value : '';
+  if (!name) return toast('請先在下拉選單選一個已存方案再分享（或先按「💾 存目前這套」）！');
+  const p = (overview.presets || []).find(x => x.name === name);
+  if (!p) return toast('找不到方案資料');
+  const jsonStr = JSON.stringify(p, null, 2);
+  try {
+    await navigator.clipboard.writeText(jsonStr);
+    toast(`📤 已複製「${name}」分享 JSON 到剪貼簿（無多撥IP/無個資，可直接貼給群友匯入！）`);
+  } catch (e) {
+    prompt(`複製下方「${name}」方案 JSON 分享給群友：`, jsonStr);
+  }
+}
+
+async function importPresetJson() {
+  const raw = prompt('請貼上他人分享的芙芙方案 JSON：', '');
+  if (!raw || !raw.trim()) return;
+  const applyNow = confirm('匯入後是否立刻套用這套方案？（只套用效能與顯示設定，絕不覆蓋你的分組與多撥 IP）');
+  const r = await api('/api/preset/import', { preset_json: raw.trim(), apply_now: applyNow });
+  if (r.ok) {
+    toast(r.msg || '📥 方案匯入成功！');
+    refreshOverview();
+  } else {
+    toast('❌ ' + (r.error || '匯入失敗'));
+  }
+}
+
+async function deleteSavedPreset() {
+  const sel = document.getElementById('savedPresetSel');
+  const name = sel ? sel.value : '';
+  if (!name) return toast('沒有可刪除的方案');
+  if (!confirm(`確定刪除自訂方案「${name}」嗎？`)) return;
+  const r = await api('/api/preset/delete', { name });
+  if (r.ok) {
+    overview.presets = r.presets || [];
+    renderHardwareAndPresets();
+    toast(`🗑️ 已刪除方案「${name}」`);
+  } else {
+    toast('❌ ' + (r.error || '刪除失敗'));
+  }
+}
+
+function applySettingsUI() {
+  const s = globalSettings;
+  const elMute = document.getElementById('setMute');
+  const elLayout = document.getElementById('setLayoutMode');
+  const elPreset = document.getElementById('setWinPreset');
+  const elInt = document.getElementById('setInterval');
+  const elCols = document.getElementById('setTileCols');
+  const elWd = document.getElementById('setWatchdog');
+  const elBlk = document.getElementById('setBlockTrackers');
+  const elShCache = document.getElementById('setSharedCache');
+  const elUseChr = document.getElementById('setUseChromium');
+  const elGpuPool = document.getElementById('setSharedGpuPool');
+  const elGrpTb = document.getElementById('setGroupTaskbar');
+  const elAutoBg = document.getElementById('setAutoBgFps');
+  const elBgFps = document.getElementById('setBgFps');
+  const elLan = document.getElementById('setListenLan');
+  const elConc = document.getElementById('setMaxConc');
+  if (elMute) elMute.checked = !!s.mute_audio;
+  if (elLayout && s.layout_mode) elLayout.value = s.layout_mode;
+  if (elPreset && s.win_preset) elPreset.value = s.win_preset;
+  if (elInt && s.batch_interval_ms) elInt.value = String(s.batch_interval_ms);
+  if (elCols && s.tile_cols) elCols.value = String(s.tile_cols);
+  if (elWd) elWd.checked = !!s.watchdog_enabled;
+  if (elBlk) elBlk.checked = s.block_trackers !== false;
+  if (elShCache) elShCache.checked = s.shared_cache !== false;
+  if (elUseChr) elUseChr.checked = !!s.use_chromium;
+  if (elGpuPool) elGpuPool.checked = !!s.shared_gpu_pool;
+  if (elGrpTb) elGrpTb.checked = s.group_taskbar !== false;
+  if (elAutoBg) elAutoBg.checked = s.auto_bg_fps !== false;
+  if (elBgFps && s.bg_fps) elBgFps.value = String(s.bg_fps);
+  if (elLan) elLan.checked = !!s.listen_lan;
+  const cb = document.getElementById('cacheBadge');
+  if (cb && overview.cache_stats) {
+    const cs = overview.cache_stats;
+    const hr = Math.round((cs.hit_rate || 0) * 100);
+    cb.textContent = `(${cs.total_mb || 0}MB·${hr}%)`;
+  }
+  if (elConc && s.max_concurrent_scripts && document.activeElement !== elConc) {
+    elConc.value = String(s.max_concurrent_scripts);
+  }
+}
+
+async function changeLayoutMode(mode) {
+  await saveGlobalSettings({ layout_mode: mode });
+  await tileWindows();
+  toast(mode === 'ld_1to1'
+    ? '📺 已切為「標準 9:16 比例模式」（頂部 12.5% 狀態條，.record 免換算直接準！）'
+    : '📱 已切為「滿版純淨模式」（無頂部條，極大化遊戲畫面）');
+}
+
+async function saveGlobalSettings(patch) {
+  const r = await api('/api/settings', patch);
+  if (r.ok && r.settings) {
+    globalSettings = r.settings;
+    applySettingsUI();
+    renderSavedGroups();
+    if (curTab === 'os') renderOsSyncGroups();
+    toast('✅ 設定已儲存並持久化');
+  } else if (r && r.error) {
+    toast('❌ ' + r.error);
+    applySettingsUI();
+  }
+}
+
+async function toggleUseChromium(enabled) {
+  if (enabled && !overview.has_chromium) {
+    toast('⚠️ 尚未安裝 .\\bin\\chromium\\chrome.exe（請先執行 scripts\\setup_bins.ps1）');
+    applySettingsUI();
+    return;
+  }
+  await saveGlobalSettings({ use_chromium: enabled });
+  toast(enabled
+    ? '🚀 已切為「純淨 Chromium＋免擴充模式」(獨立 profiles_chromium，不影響原 Edge！)'
+    : '🪟 已切回預設 Microsoft Edge 模式');
+}
+
+async function toggleSharedGpuPool(enabled) {
+  if (enabled && !overview.has_chromium) {
+    toast('⚠️ 尚未安裝純淨 Chromium，無法啟用共享 GPU 池');
+    applySettingsUI();
+    return;
+  }
+  await saveGlobalSettings({ shared_gpu_pool: enabled });
+  toast(enabled
+    ? '🧬 已啟用「分組共享 GPU 池（每 5 台共享 1 顆 GPU）」！新啟動的機台將自動歸池並綁定虛擬 CDP 埠！'
+    : '已關閉共享 GPU 池（回到每台獨立行程）');
+}
+
+function fmtGroupChipLabel(g) {
+  const ids = g.ids || [];
+  return ids.length > 6 ? `${g.name} (${ids.length}台)` : `${g.name} (${ids.join(',')})`;
+}
+
+function makeGroupDelBtn(index, groupName) {
+  const del = document.createElement('button');
+  del.className = 'gdel';
+  del.textContent = '✕';
+  del.title = `點擊兩下刪除分組「${groupName}」`;
+  let armed = false;
+  let timer = null;
+  del.onclick = (e) => {
+    e.stopPropagation();
+    if (!armed) {
+      armed = true;
+      del.textContent = '刪?';
+      del.style.color = '#fca5a5';
+      del.style.fontWeight = '700';
+      timer = setTimeout(() => {
+        armed = false;
+        del.textContent = '✕';
+        del.style.color = '';
+        del.style.fontWeight = '';
+      }, 3000);
+      return;
+    }
+    if (timer) clearTimeout(timer);
+    deleteSavedGroup(index);
+  };
+  return del;
+}
+
+let lastSavedGroupsKey = null;
+function renderSavedGroups() {
+  const bar = document.getElementById('savedGroupsBar');
+  if (!bar) return;
+  const groups = globalSettings.sync_groups || [];
+  const key = JSON.stringify(groups);
+  if (key === lastSavedGroupsKey) return;
+  lastSavedGroupsKey = key;
+  if (!groups.length) {
+    bar.innerHTML = `<span style="color:var(--muted);">尚無自訂分組</span>`;
+    return;
+  }
+  bar.innerHTML = '';
+  groups.forEach((g, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'grp-chip';
+    chip.title = `點擊一鍵勾選：#${g.ids.join(', #')}（共 ${g.ids.length} 台）`;
+    const txt = document.createElement('span');
+    txt.textContent = fmtGroupChipLabel(g);
+    txt.onclick = () => selectSavedGroup(i);
+    chip.appendChild(txt);
+    chip.appendChild(makeGroupDelBtn(i, g.name));
+    bar.appendChild(chip);
+  });
+}
+
+function selectSavedGroup(index) {
+  const g = (globalSettings.sync_groups || [])[index];
+  if (!g) return;
+  selectedIds.clear();
+  for (const id of g.ids) selectedIds.add(id);
+  renderTable();
+  toast(`⭐ 已勾選「${g.name}」：#${g.ids.join(', #')}（共 ${g.ids.length} 台）`);
+}
+
+function nextAutoGroupName(groups) {
+  const used = new Set((groups || []).map(g => g.name));
+  let n = (groups || []).length + 1;
+  while (used.has(`第${n}組`)) n++;
+  return `第${n}組`;
+}
+
+async function saveSelectionAsGroup() {
+  const ids = Array.from(selectedIds).sort((a, b) => a - b);
+  if (!ids.length) return toast('⚠️ 請先在下方表格勾選要編組的台號！');
+  const inp = document.getElementById('newTableGrpName');
+  const next = [...(globalSettings.sync_groups || [])];
+  const rawName = inp ? inp.value.trim() : '';
+  const name = rawName || nextAutoGroupName(next);
+  const exist = next.findIndex(g => g.name === name);
+  const updated = exist >= 0;
+  if (updated) next[exist] = { name, ids };
+  else next.push({ name, ids });
+  await saveGlobalSettings({ sync_groups: next });
+  if (inp) inp.value = '';
+  toast(`⭐ 已${updated ? '更新' : '新增'}分組「${name}」（共 ${ids.length} 台）`);
+}
+
+async function deleteSavedGroup(index) {
+  const groups = [...(globalSettings.sync_groups || [])];
+  const g = groups[index];
+  if (!g) return;
+  groups.splice(index, 1);
+  await saveGlobalSettings({ sync_groups: groups });
+  toast(`🗑️ 已刪除分組「${g.name}」`);
+}
+
+let lastOsSyncGroupsKey = null;
+function renderOsSyncGroups() {
+  const box = document.getElementById('osSyncGroups');
+  if (!box) return;
+  const groups = globalSettings.sync_groups || [];
+  const key = JSON.stringify(groups);
+  if (key === lastOsSyncGroupsKey) return;
+  lastOsSyncGroupsKey = key;
+  box.innerHTML = '';
+  if (!groups.length) {
+    box.innerHTML = `<span style="color:var(--muted);font-size:12px;">尚無分組，勾選下方從機後輸入名稱點「💾 存分組」</span>`;
+    return;
+  }
+  groups.forEach((g, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'grp-chip';
+    chip.title = `點擊套用同步：#${g.ids.join(', #')}（共 ${g.ids.length} 台）`;
+    const txt = document.createElement('span');
+    txt.textContent = `⭐ ${fmtGroupChipLabel(g)}`;
+    txt.onclick = async () => {
+      syncTargets.clear();
+      let offline = [];
+      for (const id of g.ids) {
+        if (id === osIdx) continue;
+        if (overview.instances.some(x => x.idx === id && x.running)) syncTargets.add(id);
+        else offline.push(id);
+      }
+      if (osIdx !== null) await api('/api/sync', { idx: osIdx, targets: Array.from(syncTargets).sort((a,b)=>a-b) });
+      renderSyncGrid();
+      const extra = offline.length ? `（#${offline.join(',#')} 尚未啟動）` : '';
+      toast(`🔗 已套用「${g.name}」，同步 ${syncTargets.size} 台${extra}`);
+    };
+    chip.appendChild(txt);
+    chip.appendChild(makeGroupDelBtn(i, g.name));
+    box.appendChild(chip);
+  });
+}
+
+async function saveOsSyncAsGroup() {
+  const ids = Array.from(new Set([osIdx, ...Array.from(syncTargets)].filter(x => x !== null && x > 0))).sort((a,b) => a - b);
+  if (ids.length < 2) return toast('⚠️ 請先至少勾選 1 台從機再存成同步分組');
+  const inp = document.getElementById('newOsGrpName');
+  const next = [...(globalSettings.sync_groups || [])];
+  const rawName = inp ? inp.value.trim() : '';
+  const name = rawName || nextAutoGroupName(next);
+  const exist = next.findIndex(g => g.name === name);
+  const updated = exist >= 0;
+  if (updated) next[exist] = { name, ids };
+  else next.push({ name, ids });
+  await saveGlobalSettings({ sync_groups: next });
+  if (inp) inp.value = '';
+  toast(`⭐ 已${updated ? '更新' : '新增'}同步分組「${name}」（共 ${ids.length} 台）`);
+}
+
+async function loadLdRecords() {
+  const d = await api('/api/ldrecords');
+  ldRecords = d.records || [];
+  const sel = document.getElementById('batchLdRecSel');
+  if (!sel) return;
+  sel.innerHTML = '';
+  if (!ldRecords.length) {
+    sel.innerHTML = '<option value="">尚未建立 .record 錄製檔</option>';
+    return;
+  }
+  for (const r of ldRecords) {
+    const opt = document.createElement('option');
+    opt.value = r.file_name;
+    const sec = (r.duration_ms / 1000).toFixed(1);
+    opt.textContent = `${r.display_name} (${r.actions_count}步 / ${sec}s)`;
+    sel.appendChild(opt);
+  }
+}
+
+async function batchPlayLdRec() {
+  const file_name = document.getElementById('batchLdRecSel').value;
+  if (!file_name) return toast('請先選擇 .record 錄製檔');
+  const ids = Array.from(selectedIds).filter(id => overview.instances.some(x => x.idx === id && x.running)).sort((a,b)=>a-b);
+  if (!ids.length) return toast('請先勾選至少一台「運行中」的機台');
+  const speed = parseFloat(document.getElementById('batchLdSpeed').value) || 1.0;
+  const loop_mode = document.getElementById('batchLdMode').value || 'count';
+  const loops = parseInt(document.getElementById('batchLdLoops').value, 10) || 1;
+  const r = await api('/api/ldrecord/play', { ids, file_name, loop_mode, speed, loops, strip_chrome_bar: true });
+  const okCnt = (r.results || []).filter(x => x.ok).length;
+  const mTxt = loop_mode === 'infinite' ? '♾️無限循環' : `${loops}次`;
+  toast(`📼 已在 ${okCnt} 台開播「${file_name.replace('.record','')}」(${speed}x · ${mTxt})`);
+  setTimeout(refreshOverview, 500);
+}
+
+async function panicStopAll() {
+  const r = await api('/api/panic_stop', {});
+  syncTargets.clear();
+  if (r.ok) {
+    toast(`🛑 已全體急停！（停錄製播放 ${r.stopped_ld || 0} 台、停錄製 ${r.stopped_rec || 0} 台、清同步 ${r.cleared_sync || 0} 組＋全停自動化腳本）`);
+  }
+  setTimeout(refreshOverview, 500);
+}
+
+async function clearSharedCache() {
+  if (!confirm('確定清空共用遊戲靜態資源快取？（下次進遊戲會自動重新下載快取）')) return;
+  const r = await api('/api/cache/clear', {});
+  if (r.ok) {
+    toast(`🧹 已清空共用快取（刪除 ${r.removed || 0} 個檔案）`);
+    refreshOverview();
+  }
+}
+
+async function batchStopLdRec() {
+  const ids = selectedIds.size ? Array.from(selectedIds) : overview.instances.filter(x => x.running).map(x => x.idx);
+  if (!ids.length) return;
+  await api('/api/ldrecord/stop', { ids });
+  toast(`⏹ 已停止 ${ids.length} 台的錄製播放`);
+}
+
+async function batchRunScript() {
+  const script_id = Number(document.getElementById('batchScriptSel').value);
+  const ids = Array.from(selectedIds).filter(id => overview.instances.some(x => x.idx === id && x.running)).sort((a,b)=>a-b);
+  if (!ids.length) return toast('請先勾選至少一台「運行中」的機台');
+  const max_concurrent = parseInt(document.getElementById('setMaxConc').value, 10) || 5;
+  const r = await api('/api/script/batch', { ids, script_id, params: {}, max_concurrent });
+  if (r.ok) {
+    toast(`🤖 已將 ${r.queued} 台排入自動化腳本佇列（同時並跑 ${r.max_concurrent} 台，跑完自動補下一台！）`);
+    setTimeout(refreshOverview, 1200);
+  }
+}
+
+async function stopAllScripts() {
+  await api('/api/script/stop_all', {});
+  toast('⏹ 已送出全體自動化腳本腳本停止指令');
+  setTimeout(refreshOverview, 700);
+}
+
+async function saveWinPos() {
+  const r = await api('/api/windows/save', {});
+  if (r.ok) toast(`💾 版面記憶：已記住 ${r.count} 個視窗的桌面座標與大小！`);
+  else toast('❌ 儲存位置失敗：' + (r.error || ''));
+}
+
+async function restoreWinPos() {
+  const r = await api('/api/windows/restore', {});
+  if (r.ok) toast(`📐 已一鍵還原 ${r.count} 個視窗到記憶位置！`);
+  else toast('❌ 還原失敗：' + (r.error || '尚未儲存過位置'));
+}
+
+async function toggleBossHide() {
+  bossHidden = !bossHidden;
+  const r = await api('/api/windows/visibility', { show: !bossHidden });
+  const btn = document.getElementById('btnBossKey');
+  if (btn) {
+    btn.textContent = bossHidden ? '👁️ 恢復全部 (Ctrl+Q)' : '🙈 隱藏全部 (Ctrl+Q)';
+  }
+  toast(bossHidden ? `🙈 老闆鍵已隱藏 ${r.count || 0} 個遊戲視窗（再按 Ctrl+Q 恢復）` : `👁️ 已恢復顯示 ${r.count || 0} 個遊戲視窗`);
+}
+
+function renderWans() {
+  const box = document.getElementById('wanStrip');
+  let html = `<button class="sm" onclick="refreshWans()">🌐 重測外網IP</button>`;
+  for (const w of overview.wans) {
+    html += `
+      <span class="wan-chip" title="${escHtml(w.note)} (${escHtml(w.bind_ip)} -> :${w.listen_port})">
+        <span class="dot ${w.ok ? 'ok' : 'fail'}"></span>
+        <b>IP${w.wan_id}</b>
+        <span style="color:var(--muted)">${escHtml(w.external_ip)}</span>
+      </span>`;
+  }
+  box.innerHTML = html;
+}
+
+async function refreshWans() {
+  toast('正在並發檢測多撥外網 IP...');
+  await api('/api/wans/refresh', {});
+  await refreshOverview();
+  toast('外網 IP 檢測完成');
+}
+
+function renderTable() {
+  const tb = document.getElementById('instBody');
+  tb.innerHTML = '';
+  for (const m of overview.instances) {
+    const tr = document.createElement('tr');
+    if (m.running) tr.className = 'running';
+    const idStr = String(m.idx).padStart(3, '0');
+    const wanOpts = [0,1,2,3,4,5,6,7].map(w =>
+      `<option value="${w}" ${m.wan === w ? 'selected' : ''}>${w === 0 ? '直連 / 自訂代理' : '多撥 IP' + w}</option>`
+    ).join('');
+    const fpsOpts = [5,10,15,30,60].map(f =>
+      `<option value="${f}" ${m.fps === f ? 'selected' : ''}>${f} FPS</option>`
+    ).join('');
+    const task = scriptTasks[m.idx];
+    const ldMap = overview.ld_playing || {};
+    const ldLbl = ldMap[String(m.idx)] || ldMap[m.idx] || '';
+    const liveRecSet = new Set(overview.live_recording || []);
+    const sMap = overview.sync_map || {};
+    const sList = sMap[String(m.idx)] || sMap[m.idx] || [];
+    const pills = [];
+    if (liveRecSet.has(m.idx)) {
+      pills.push(`<span class="bot-pill" style="background:rgba(239,68,68,.22);color:#fca5a5;border-color:#ef4444;">🔴 錄製中</span>`);
+    }
+    if (ldLbl) {
+      pills.push(`<span class="bot-pill" style="background:rgba(56,189,248,.2);color:#7dd3fc;border-color:#38bdf8;" title="${escHtml(ldLbl)}">📼 ${escHtml(ldLbl.slice(0,14))}</span>`);
+    }
+    if (task && task.running) {
+      pills.push(`<span class="bot-pill" onclick="openRemote(${m.idx},'script')">🤖 ${escHtml(task.script_name.slice(0,10))}</span>`);
+    }
+    if (sList.length > 0) {
+      pills.push(`<span class="bot-pill" style="background:rgba(34,197,94,.2);color:#86efac;border-color:#22c55e;" title="主控同步從機：#${sList.join(',#')}">🔗 1控${sList.length + 1}</span>`);
+    }
+    const botHtml = pills.length
+      ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${pills.join('')}</div>`
+      : `<span style="color:var(--muted);font-size:12px;">—</span>`;
+
+    tr.innerHTML = `
+      <td><input type="checkbox" ${selectedIds.has(m.idx) ? 'checked' : ''} onchange="toggleOne(${m.idx}, this.checked)" /></td>
+      <td><strong>#${idStr}</strong></td>
+      <td><input type="text" value="${escHtml(m.note)}" style="width:120px;" onchange="updateCfg(${m.idx}, {note: this.value})" /></td>
+      <td><input type="text" placeholder="https:// 留空開預設" value="${escHtml(m.url||'')}" style="width:155px;font-size:12px;" onchange="updateCfg(${m.idx}, {url: this.value})" /></td>
+      <td><select onchange="updateCfg(${m.idx}, {wan: Number(this.value)})">${wanOpts}</select></td>
+      <td><input type="text" placeholder="socks5://或留空" value="${escHtml(m.custom_proxy||'')}" style="width:142px;font-size:12px;" onchange="updateCfg(${m.idx}, {custom_proxy: this.value})" /></td>
+      <td><select onchange="updateCfg(${m.idx}, {fps: Number(this.value)})">${fpsOpts}</select></td>
+      <td style="text-align:center;"><input type="checkbox" title="1.0x 低顯存模式" ${m.low_dpr ? 'checked' : ''} onchange="updateCfg(${m.idx}, {low_dpr: this.checked})" /></td>
+      <td style="text-align:center;"><input type="checkbox" title="走省電內顯 iGPU（吃系統RAM，零佔獨顯顯存；重開生效）" ${m.use_igpu ? 'checked' : ''} onchange="updateCfg(${m.idx}, {use_igpu: this.checked})" /></td>
+      <td>
+        ${m.running
+          ? `<span class="status-pill on">● ${m.ram_mb.toFixed(0)} MB</span>`
+          : `<span class="status-pill off">○ 未啟動</span>`}
+      </td>
+      <td>${botHtml}</td>
+      <td style="white-space:nowrap;">
+        ${m.running
+          ? `<button class="danger sm" onclick="stopIds([${m.idx}])">⏹ 關閉</button>
+             <button class="sm" onclick="frontOne(${m.idx})">🪟 置頂</button>
+             <button class="purple sm" onclick="migrateIds([${m.idx}])" title="從外部模擬器 #${idStr} 無損導入 Cookie 與遊戲設定">📥 導入</button>
+             <button class="primary sm" onclick="openRemote(${m.idx},'script')">📱 單窗</button>
+             <button class="sm" onclick="quickShareIdx(${m.idx})" title="建立 #${idStr} 的芙芙Link 專屬分享小房間">🔗</button>`
+          : `<button class="success sm" onclick="launchIds([${m.idx}])">▶ 啟動</button>
+             <button class="sm" onclick="quickShareIdx(${m.idx})" title="建立 #${idStr} 的芙芙Link 專屬分享小房間">🔗</button>`}
+      </td>`;
+    tb.appendChild(tr);
+  }
+}
+
+function toggleOne(idx, on) { if (on) selectedIds.add(idx); else selectedIds.delete(idx); }
+function toggleAll(on) {
+  selectedIds.clear();
+  if (on) for (const m of overview.instances) selectedIds.add(m.idx);
+  renderTable();
+}
+function selectGroup(wan) {
+  selectedIds.clear();
+  for (const m of overview.instances) if (m.wan === wan) selectedIds.add(m.idx);
+  renderTable();
+  toast(`已勾選 IP${wan} 共 ${selectedIds.size} 台`);
+}
+function selectRunning() {
+  selectedIds.clear();
+  for (const m of overview.instances) if (m.running) selectedIds.add(m.idx);
+  renderTable();
+}
+function clearSel() { selectedIds.clear(); document.getElementById('chkAll').checked = false; renderTable(); }
+
+async function updateCfg(idx, patch) {
+  await api('/api/config', { idx, ...patch });
+  if (patch && patch.use_igpu) {
+    if (!globalSettings.use_chromium && !globalSettings.shared_gpu_pool) {
+      toast('⚠️ 已記住走內顯，但須先勾選「🚀 純淨Chromium」才會生效！');
+      return;
+    }
+    if (globalSettings.shared_gpu_pool) {
+      toast(`🟢 #${String(idx).padStart(3,'0')} 已勾走內顯（共享GPU池須同 IP 組整組關閉重開才生效）`);
+      return;
+    }
+  }
+  toast(`#${String(idx).padStart(3,'0')} 設定已儲存`);
+}
+
+async function launchIds(ids) {
+  if (!ids.length) return toast('請先勾選至少一台');
+  toast(`正在錯峰啟動 ${ids.length} 台視窗...`);
+  const r = await api('/api/launch', { ids });
+  const fails = (r.results || []).filter(x => !x.ok);
+  if (fails.length) alert(fails.map(f => `#${f.idx}: ${f.err}`).join('\n'));
+  setTimeout(refreshOverview, 1200);
+}
+
+async function stopIds(ids) {
+  if (!ids.length) return toast('請先勾選至少一台');
+  toast(`正在關閉 ${ids.length} 台...`);
+  await api('/api/stop', { ids });
+  setTimeout(refreshOverview, 600);
+}
+
+function batchLaunch() { launchIds(Array.from(selectedIds).sort((a,b)=>a-b)); }
+function batchStop() { stopIds(Array.from(selectedIds).sort((a,b)=>a-b)); }
+
+async function migrateIds(ids) {
+  if (!ids.length) return toast('請先勾選至少一台已啟動的機台');
+  if (!confirm(`確定要從對應編號外部模擬器無損導入（Cookie + 遊戲設定）到 #${ids.join(', #')} 嗎？`)) return;
+  toast(`⏳ 正在無損搬家 ${ids.length} 台，請稍候幾秒...`);
+  const r = await api('/api/migrate', { ids });
+  alert((r.output || '') + (r.error ? '\n' + r.error : ''));
+  refreshOverview();
+}
+function batchMigrate() {
+  const runningSel = Array.from(selectedIds).filter(id => overview.instances.some(x => x.idx === id && x.running)).sort((a,b)=>a-b);
+  if (!runningSel.length) return toast('請先啟動並勾選要接收搬家的機台！');
+  migrateIds(runningSel);
+}
+
+async function openAiSettings() {
+  const cur = await api('/api/ai/config');
+  const key = prompt(
+    `設定 Google Gemini API Key（用你 Google AI Pro 每月送的 US$10 贈金）\n目前狀態：${cur.has_key ? '✅ 已設定' : '未設定'} | 模型：${cur.model}\n\n請貼上新的 API Key（保留原本請留空取消）：`,
+    ''
+  );
+  if (key === null) return;
+  const model = prompt('選擇模型（建議 gemini-2.5-flash 或 gemini-2.5-pro）：', cur.model || 'gemini-2.5-flash');
+  await api('/api/ai/config', { api_key: key.trim() ? key.trim() : '__KEEP__', model: model || 'gemini-2.5-flash' });
+  toast('✅ Gemini AI 設定已儲存！現在可在每個小視窗右邊框用「🔴 錄製 → ✨ AI 生成教本」');
+}
+
+async function batchSetFps() {
+  const fps = Number(document.getElementById('batchFps').value);
+  const ids = selectedIds.size ? Array.from(selectedIds) : overview.instances.filter(x => x.running).map(x => x.idx);
+  if (!ids.length) return toast('沒有可調幀的機台');
+  await api('/api/fps', { ids, fps });
+  toast(`已將 ${ids.length} 台切換為 ${fps} FPS`);
+  refreshOverview();
+}
+
+async function batchSetLowDpr(enabled) {
+  const ids = selectedIds.size ? Array.from(selectedIds) : overview.instances.map(x => x.idx);
+  if (!ids.length) return toast('沒有可設定的機台');
+  const r = await api('/api/low_dpr', { ids, low_dpr: enabled });
+  if (r.ok) {
+    toast(enabled
+      ? `🧊 已將 ${r.count} 台開啟 1.0x 低顯存（重開各台後顯存立砍超過一半！）`
+      : `✨ 已將 ${r.count} 台關閉低顯存（重開各台後恢復原解析度）`);
+    refreshOverview();
+  }
+}
+
+async function batchSetIgpu(enabled) {
+  if (enabled && overview.hardware && !overview.hardware.dual_gpu_ready) {
+    toast('ℹ️ 本機未偵測到「內顯＋獨顯」雙卡架構，切內顯不會跨卡分流（單卡建議直接點「🧱 洋垃圾單卡」預設）');
+  } else if (enabled && !globalSettings.use_chromium && !globalSettings.shared_gpu_pool) {
+    toast('⚠️ 請先勾選上方「🚀 純淨Chromium」後再切內顯，否則仍會走原 Edge(獨顯)！');
+  }
+  const ids = selectedIds.size ? Array.from(selectedIds) : overview.instances.map(x => x.idx);
+  if (!ids.length) return toast('沒有可設定的機台');
+  const r = await api('/api/igpu', { ids, use_igpu: enabled });
+  if (r.ok) {
+    const poolTip = globalSettings.shared_gpu_pool ? '（共享GPU池需將同IP組全關重開才切換！）' : '（重開各台即生效！）';
+    toast(enabled
+      ? `🟢 已將 ${r.count} 台導流至內顯（0 佔獨顯顯存）${poolTip}`
+      : `🎮 已將 ${r.count} 台切回獨立顯卡${poolTip}`);
+    refreshOverview();
+  }
+}
+
+async function tileWindows() {
+  const cols = Number(document.getElementById('setTileCols')?.value || globalSettings.tile_cols || 6);
+  const r = await api('/api/tile', { cols, auto_fit: true });
+  toast(`📐 已依每排 ${cols} 台（自動縮放不超螢幕）整齊排列 ${r.count || 0} 個視窗`);
+}
+
+async function groupTaskbarNow() {
+  const r = await api('/api/windows/group_taskbar', {});
+  toast(`🧩 已將 ${r.count || 0} 個芙芙視窗整合成工作列單一圖標群組！`);
+}
+
+async function frontOne(idx) { await api('/api/front', { idx }); }
+function openRemote(idx, drawerName) {
+  switchTab('os');
+  selectOs(idx);
+  if (drawerName) openDrawer(drawerName);
+}
+
+async function addNewInstance() {
+  const s = prompt('輸入要新增的台號（例如 41 ~ 100）：');
+  if (!s) return;
+  const idx = parseInt(s, 10);
+  if (!idx || idx < 1 || idx > 500) return alert('無效台號');
+  const r = await api('/api/add', { idx, wan: 1 });
+  if (!r.ok) return alert(r.err || '新增失敗');
+  toast(`已新增 #${String(idx).padStart(3,'0')}`);
+  refreshOverview();
+}
+
+/* ====== 分頁 2：單窗操控與邊框掛載邏輯 ====== */
+function renderOsSidebar() {
+  const list = document.getElementById('osList');
+  const running = overview.instances.filter(x => x.running);
+  list.innerHTML = '';
+  for (const m of running) {
+    const task = scriptTasks[m.idx];
+    const d = document.createElement('div');
+    d.className = 'os-item' + (m.idx === osIdx ? ' active' : '');
+    d.onclick = () => selectOs(m.idx);
+    d.innerHTML = `
+      <div class="os-item-top">
+        <span><b>#${String(m.idx).padStart(3,'0')}</b> ${escHtml(m.note)}</span>
+        <span class="badge">IP${m.wan}</span>
+      </div>
+      ${task && task.running ? `<div style="font-size:11px;color:#d8b4fe;">🤖 ${escHtml(task.script_name)}</div>` : ''}`;
+    list.appendChild(d);
+  }
+  renderSyncGrid();
+}
+
+function renderSyncGrid() {
+  renderOsSyncGroups();
+  const grid = document.getElementById('syncGrid');
+  const running = overview.instances.filter(x => x.running && x.idx !== osIdx);
+  document.getElementById('syncMasterLbl').textContent = osIdx !== null ? `#${String(osIdx).padStart(3,'0')}` : '#---';
+  grid.innerHTML = '';
+  for (const m of running) {
+    const checked = syncTargets.has(m.idx);
+    const lbl = document.createElement('label');
+    lbl.className = 'sync-chip' + (checked ? ' checked' : '');
+    lbl.innerHTML = `<input type="checkbox" ${checked ? 'checked' : ''} /> #${String(m.idx).padStart(3,'0')}`;
+    lbl.querySelector('input').onchange = async (e) => {
+      if (e.target.checked) syncTargets.add(m.idx); else syncTargets.delete(m.idx);
+      if (osIdx !== null) await api('/api/sync', { idx: osIdx, targets: Array.from(syncTargets).sort((a,b)=>a-b) });
+      renderSyncGrid();
+    };
+    grid.appendChild(lbl);
+  }
+  const badge = document.getElementById('badgeSync');
+  if (syncTargets.size > 0) {
+    badge.textContent = `1控${syncTargets.size + 1}`;
+    badge.classList.add('show');
+  } else {
+    badge.classList.remove('show');
+  }
+}
+
+async function syncSelectAll() {
+  for (const m of overview.instances) if (m.running && m.idx !== osIdx) syncTargets.add(m.idx);
+  if (osIdx !== null) await api('/api/sync', { idx: osIdx, targets: Array.from(syncTargets).sort((a,b)=>a-b) });
+  renderSyncGrid();
+}
+async function syncClearAll() {
+  syncTargets.clear();
+  if (osIdx !== null) await api('/api/sync', { idx: osIdx, targets: [] });
+  renderSyncGrid();
+}
+
+async function selectOs(idx) {
+  osIdx = idx;
+  syncTargets.clear();
+  try {
+    const st = await api(`/api/sync/${idx}`);
+    for (const t of (st.targets || [])) if (t !== idx) syncTargets.add(t);
+  } catch (e) {}
+  renderOsSidebar();
+  renderSyncGrid();
+  pullFrame();
+  pullHealth();
+  pullScriptLog();
+}
+
+function stepOs(delta) {
+  const running = overview.instances.filter(x => x.running);
+  if (!running.length) return;
+  const pos = running.findIndex(x => x.idx === osIdx);
+  selectOs(running[(pos + delta + running.length) % running.length].idx);
+}
+
+async function setCurFps(fps) {
+  if (osIdx === null) return;
+  await api('/api/fps', { ids: [osIdx], fps });
+  toast(`#${String(osIdx).padStart(3,'0')} 已即時切換為 ${fps} FPS`);
+  pullHealth();
+}
+
+function setStreamMs(ms) {
+  streamMs = ms;
+  if (curTab === 'os') startOsTimers();
+  toast(`遠端畫面刷新已切換 (${Math.round(1000/ms*10)/10} FPS)`);
+}
+
+function startOsTimers() {
+  stopOsTimers();
+  streamTimer = setInterval(pullFrame, streamMs);
+  healthTimer = setInterval(pullHealth, 2500);
+  logTimer = setInterval(pullScriptLog, 1200);
+}
+function stopOsTimers() {
+  if (streamTimer) clearInterval(streamTimer);
+  if (healthTimer) clearInterval(healthTimer);
+  if (logTimer) clearInterval(logTimer);
+}
+
+async function pullFrame() {
+  if (osIdx === null || loadingImg) return;
+  loadingImg = true;
+  try {
+    const r = await fetch(`/api/shot/${osIdx}?q=68&t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return;
+    const ratioHdr = parseFloat(r.headers.get('x-fufu-game-ratio') || '0.88043');
+    const gameRatio = (isFinite(ratioHdr) && ratioHdr > 0.4 && ratioHdr <= 1.0) ? ratioHdr : 0.88043;
+    const blob = await r.blob();
+    const cv = document.getElementById('liveImg');
+    const drawCropped = (src, sw, sh) => {
+      const cropW = Math.max(1, Math.round(sw * gameRatio));
+      if (cv.width !== cropW || cv.height !== sh) {
+        cv.width = cropW;
+        cv.height = sh;
+        cv.style.aspectRatio = `${cropW} / ${sh}`;
+      }
+      const ctx = cv.getContext('2d');
+      if (ctx) ctx.drawImage(src, 0, 0, cropW, sh, 0, 0, cropW, sh);
+    };
+    if (typeof createImageBitmap === 'function') {
+      const bmp = await createImageBitmap(blob);
+      drawCropped(bmp, bmp.width, bmp.height);
+      bmp.close();
+    } else {
+      const url = URL.createObjectURL(blob);
+      await new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { drawCropped(im, im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(url); res(); };
+        im.onerror = () => { URL.revokeObjectURL(url); res(); };
+        im.src = url;
+      });
+    }
+  } catch (e) {} finally {
+    loadingImg = false;
+  }
+}
+
+async function pullHealth() {
+  if (osIdx === null) return;
+  const h = await api(`/api/health/${osIdx}`);
+  const bar = document.getElementById('osStatus');
+  const m = overview.instances.find(x => x.idx === osIdx);
+  const tag = m ? `#${String(osIdx).padStart(3,'0')} (IP${m.wan})` : `#${osIdx}`;
+  if (h.online) {
+    bar.innerHTML = `
+      <span style="color:#4ade80;font-weight:700;">● ${escHtml(tag)}</span>
+      <span>hidden=<b>${h.hidden}</b></span>
+      <span>幀數: <b>${h.cc_frames >= 0 ? h.cc_frames : '登入頁'}</b> (${h.target_fps || 10} FPS)</span>
+      <span>fgui: <b>${h.fgui ? '✅ 已載入' : '未進遊戲'}</b></span>`;
+  } else {
+    bar.innerHTML = `<span style="color:#ef4444;">● ${escHtml(tag)} 離線: ${escHtml(h.error || '')}</span>`;
+  }
+}
+
+function showRipple(cx, cy) {
+  const wrap = document.getElementById('screenWrap');
+  const r = wrap.getBoundingClientRect();
+  const d = document.createElement('div');
+  d.className = 'click-ripple';
+  d.style.left = (cx - r.left) + 'px';
+  d.style.top = (cy - r.top) + 'px';
+  wrap.appendChild(d);
+  setTimeout(() => d.remove(), 380);
+}
+
+(function initInteraction() {
+  const img = document.getElementById('liveImg');
+  const ratio = (e) => {
+    const r = img.getBoundingClientRect();
+    return {
+      fx: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+      fy: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+      cx: e.clientX, cy: e.clientY
+    };
+  };
+  img.addEventListener('pointerdown', (e) => { e.preventDefault(); dragStart = ratio(e); });
+  img.addEventListener('pointerup', async (e) => {
+    if (!dragStart || osIdx === null) return;
+    const end = ratio(e);
+    const dist = Math.hypot(end.cx - dragStart.cx, end.cy - dragStart.cy);
+    const targets = [osIdx, ...Array.from(syncTargets)];
+    showRipple(end.cx, end.cy);
+    if (dist < 12) await api('/api/tap', { targets, fx: end.fx, fy: end.fy });
+    else await api('/api/swipe', { targets, fx1: dragStart.fx, fy1: dragStart.fy, fx2: end.fx, fy2: end.fy });
+    dragStart = null;
+    setTimeout(pullFrame, 110);
+  });
+
+  document.addEventListener('keydown', async (e) => {
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'q') {
+      e.preventDefault();
+      toggleBossHide();
+      return;
+    }
+    if (curTab !== 'os' || osIdx === null) return;
+    if (document.activeElement && ['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (['Backspace','Enter','Tab','Escape'].includes(e.key)) {
+      e.preventDefault();
+      await api('/api/key', { idx: osIdx, key: e.key });
+      setTimeout(pullFrame, 110);
+    } else if (e.key.length === 1) {
+      e.preventDefault();
+      await api('/api/text', { idx: osIdx, text: e.key });
+      setTimeout(pullFrame, 110);
+    }
+  });
+})();
+
+async function sendOsText() {
+  const el = document.getElementById('txtInput');
+  if (!el.value || osIdx === null) return;
+  await api('/api/text', { idx: osIdx, text: el.value });
+  el.value = '';
+  setTimeout(pullFrame, 120);
+}
+async function sendOsKey(k) {
+  if (osIdx === null) return;
+  await api('/api/key', { idx: osIdx, key: k });
+  setTimeout(pullFrame, 120);
+}
+async function backOs() { if (osIdx !== null) { await api('/api/back', { idx: osIdx }); toast('⬅ 已返回上一頁'); setTimeout(pullFrame, 400); } }
+async function reloadOs() { if (osIdx !== null) { await api('/api/reload', { idx: osIdx }); setTimeout(pullFrame, 700); } }
+async function frontOs() { if (osIdx !== null) await api('/api/front', { idx: osIdx }); }
+
+/* ====== 分頁 3：類 OSLink 外網通道 ＋ 授權小房間（房內同步 ＋ 腳本）管理 ====== */
+let sharePickIds = new Set();
+let shareLinksCache = [];
+let editingShareToken = null;
+let tunnelState = { running: false, effective_url: '', auto_url: '', custom_url: '', has_cloudflared: false };
+
+function copyText(txt, okMsg) {
+  if (!txt) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => toast(okMsg || '✅ 已複製到剪貼簿')).catch(() => prompt('請手動複製：', txt));
+  } else {
+    prompt('請手動複製：', txt);
+  }
+}
+
+function shareBaseUrl() {
+  if (tunnelState && tunnelState.effective_url) return tunnelState.effective_url;
+  return location.origin;
+}
+
+function quickShareIdx(idx) {
+  cancelEditShareRoom();
+  sharePickIds.clear();
+  sharePickIds.add(idx);
+  const lbl = document.getElementById('shareLabel');
+  if (lbl) lbl.value = `小房間 #${String(idx).padStart(3,'0')}`;
+  switchTab('share');
+}
+
+function quickShareSelected() {
+  cancelEditShareRoom();
+  const ids = Array.from(selectedIds).sort((a,b) => a - b);
+  if (ids.length) {
+    sharePickIds = new Set(ids);
+    const lbl = document.getElementById('shareLabel');
+    if (lbl) lbl.value = `小房間 #${ids.map(x => String(x).padStart(3,'0')).join(',')}`;
+  }
+  switchTab('share');
+}
+
+function sharePickPreset(ids, defaultName) {
+  sharePickIds = new Set(ids);
+  const lbl = document.getElementById('shareLabel');
+  if (lbl && (!lbl.value.trim() || !editingShareToken)) {
+    lbl.value = defaultName || `小房間 #${ids.join('/')}`;
+  }
+  renderSharePicker();
+}
+
+function onSharePassModeChange() {
+  const mode = document.getElementById('sharePassMode')?.value || 'timed';
+  const elPass = document.getElementById('sharePass');
+  if (!elPass) return;
+  if (mode === 'open') {
+    elPass.style.display = 'none';
+    elPass.value = '';
+  } else if (mode === 'timed') {
+    elPass.style.display = editingShareToken ? 'none' : 'inline-block';
+    elPass.placeholder = '留空自動生 6 碼隨機入場碼';
+  } else {
+    elPass.style.display = 'inline-block';
+    elPass.placeholder = editingShareToken ? '🔑 輸入新固定密碼（留空＝維持原密碼）' : '🔑 輸入固定房間密碼';
+  }
+}
+
+function editShareRoom(s) {
+  editingShareToken = s.token;
+  sharePickIds = new Set(s.allowed_ids || []);
+  const lbl = document.getElementById('shareLabel');
+  if (lbl) lbl.value = s.label || '';
+  const elCtrl = document.getElementById('shareCtrl');
+  if (elCtrl) elCtrl.value = s.can_control ? 'true' : 'false';
+  const elScr = document.getElementById('shareCanScripts');
+  if (elScr) elScr.checked = !!s.can_scripts;
+  const elSync = document.getElementById('shareCanSync');
+  if (elSync) elSync.checked = s.can_sync !== false;
+  const elMode = document.getElementById('sharePassMode');
+  if (elMode) elMode.value = s.passcode_mode || (s.has_passcode ? 'fixed' : 'open');
+  const elPass = document.getElementById('sharePass');
+  if (elPass) elPass.value = '';
+  onSharePassModeChange();
+  const ttlEl = document.getElementById('shareTtl');
+  if (ttlEl) ttlEl.disabled = true;
+  document.getElementById('shareFormTitle').textContent = `✏️ 編輯小房間「${s.label}」（原連結不變，熱更新成員與權限！）`;
+  document.getElementById('btnSubmitShareRoom').textContent = '💾 儲存小房間變更（熱生效）';
+  document.getElementById('btnCancelEditRoom').style.display = 'inline-block';
+  renderSharePicker();
+  toast(`✏️ 已載入「${s.label}」，增減台號後按「儲存小房間變更」即可熱生效！`);
+}
+
+function cancelEditShareRoom() {
+  editingShareToken = null;
+  const ttlEl = document.getElementById('shareTtl');
+  if (ttlEl) ttlEl.disabled = false;
+  const elMode = document.getElementById('sharePassMode');
+  if (elMode) elMode.value = 'timed';
+  const elPass = document.getElementById('sharePass');
+  if (elPass) elPass.value = '';
+  onSharePassModeChange();
+  const t = document.getElementById('shareFormTitle');
+  if (t) t.textContent = '🏠 建立授權小房間（可房內同步 ＋ 跑腳本，鐵壁隔離！）';
+  const b = document.getElementById('btnSubmitShareRoom');
+  if (b) b.textContent = '✨ 建立小房間並複製連結';
+  const c = document.getElementById('btnCancelEditRoom');
+  if (c) c.style.display = 'none';
+}
+
+function sharePickFromTable() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return toast('列表尚未勾選任何台號');
+  sharePickIds = new Set(ids);
+  renderSharePicker();
+}
+
+function renderSharePicker() {
+  const grid = document.getElementById('sharePickGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (const m of (overview.instances || [])) {
+    const checked = sharePickIds.has(m.idx);
+    const lbl = document.createElement('label');
+    lbl.className = 'sync-chip' + (checked ? ' checked' : '');
+    lbl.title = `${m.note} (${m.running ? '運行中' : '未啟動'})`;
+    lbl.innerHTML = `<input type="checkbox" ${checked ? 'checked' : ''} /> #${String(m.idx).padStart(3,'0')}${m.running ? '●' : ''}`;
+    lbl.querySelector('input').onchange = (e) => {
+      if (e.target.checked) sharePickIds.add(m.idx); else sharePickIds.delete(m.idx);
+      renderSharePicker();
+    };
+    grid.appendChild(lbl);
+  }
+  const cnt = document.getElementById('sharePickCount');
+  if (cnt) {
+    const arr = Array.from(sharePickIds).sort((a,b) => a - b);
+    cnt.textContent = arr.length ? `已選 ${arr.length} 台：#${arr.join(', #')}` : '已選 0 台';
+  }
+}
+
+async function refreshShares() {
+  const d = await api('/api/shares');
+  if (d && d.ok) {
+    shareLinksCache = d.shares || [];
+    tunnelState = d.tunnel || tunnelState;
+    renderTunnelState();
+    renderShareList();
+  }
+}
+
+function renderTunnelState() {
+  const t = tunnelState || {};
+  const badge = document.getElementById('tunnelBadge');
+  const bStart = document.getElementById('btnTunnelStart');
+  const bStop = document.getElementById('btnTunnelStop');
+  const urlWrap = document.getElementById('tunnelUrlWrap');
+  const hostEl = document.getElementById('tunnelHostUrl');
+  const hint = document.getElementById('tunnelHint');
+  if (!badge) return;
+
+  if (t.effective_url) {
+    badge.className = 'status-pill on';
+    badge.textContent = t.custom_url ? '● 已綁定自訂固定網域' : '● 外網加密通道運行中';
+    if (urlWrap) urlWrap.style.display = 'flex';
+    if (hostEl) hostEl.textContent = t.effective_url;
+    if (hint) hint.style.display = 'none';
+  } else if (t.running) {
+    badge.className = 'status-pill on';
+    badge.textContent = '⏳ 通道啟動中...';
+    if (urlWrap) urlWrap.style.display = 'none';
+  } else {
+    badge.className = 'status-pill off';
+    badge.textContent = t.last_error ? ('⚠️ 通道錯誤: ' + t.last_error.slice(0, 40)) : '○ 未啟動外網通道（僅本機/區網）';
+    if (urlWrap) urlWrap.style.display = 'none';
+    if (hint) hint.style.display = 'block';
+  }
+  if (bStart) bStart.style.display = t.running ? 'none' : 'inline-block';
+  if (bStop) bStop.style.display = t.running ? 'inline-block' : 'none';
+}
+
+async function startTunnel() {
+  toast('🌐 正在背景啟動 Cloudflare 外網加密通道（約 3~5 秒）...');
+  const r = await api('/api/tunnel/start', {});
+  if (r.ok && r.tunnel) {
+    tunnelState = r.tunnel;
+    renderTunnelState();
+    renderShareList();
+    if (r.tunnel.effective_url) toast('✅ 外網通道就緒：' + r.tunnel.effective_url);
+    else toast('⏳ 通道正在取得網址，請 3 秒後按刷新');
+  } else {
+    toast('❌ ' + (r.error || '開啟外網通道失敗'));
+  }
+}
+
+async function stopTunnel() {
+  const r = await api('/api/tunnel/stop', {});
+  if (r.ok && r.tunnel) {
+    tunnelState = r.tunnel;
+    renderTunnelState();
+    renderShareList();
+    toast('⏹ 已關閉外網加密通道');
+  }
+}
+
+async function setCustomTunnelUrl() {
+  const cur = (tunnelState && tunnelState.custom_url) || '';
+  const url = prompt('輸入你的固定外網網址（例如 https://game.yourdomain.com；留空改回自動 trycloudflare）：', cur);
+  if (url === null) return;
+  const r = await api('/api/tunnel/custom_url', { url: url.trim() });
+  if (r.ok && r.tunnel) {
+    tunnelState = r.tunnel;
+    renderTunnelState();
+    renderShareList();
+    toast(url.trim() ? '✅ 已綁定自訂固定網域' : '已切回自動 Cloudflare 通道');
+  } else {
+    toast('❌ ' + (r.error || '設定失敗'));
+  }
+}
+
+async function submitShareRoom() {
+  const ids = Array.from(sharePickIds).sort((a,b) => a - b);
+  if (!ids.length) return toast('請先勾選至少 1 台要放進小房間的機台！');
+  const label = (document.getElementById('shareLabel')?.value || '').trim();
+  const can_control = document.getElementById('shareCtrl')?.value !== 'false';
+  const can_scripts = !!document.getElementById('shareCanScripts')?.checked;
+  const can_sync = !!document.getElementById('shareCanSync')?.checked;
+  const passcode_mode = document.getElementById('sharePassMode')?.value || 'timed';
+  const rawPass = (document.getElementById('sharePass')?.value || '').trim();
+
+  if (editingShareToken) {
+    const payload = { token: editingShareToken, label, allowed_ids: ids, can_control, can_scripts, can_sync, passcode_mode };
+    if (passcode_mode === 'open') payload.passcode = '';
+    else if (passcode_mode === 'fixed' && rawPass) payload.passcode = rawPass;
+    const r = await api('/api/shares/update', payload);
+    if (r.ok) {
+      shareLinksCache = r.shares || shareLinksCache;
+      cancelEditShareRoom();
+      renderShareList();
+      toast('💾 小房間設定已熱更新！');
+    } else {
+      toast('❌ ' + (r.error || '更新失敗'));
+    }
+    return;
+  }
+
+  const ttl_hours = Number(document.getElementById('shareTtl')?.value || 24);
+  const r = await api('/api/shares/create', {
+    label, allowed_ids: ids, can_control, can_scripts, can_sync,
+    passcode_mode, passcode: rawPass, pin_minutes: 60, ttl_hours
+  });
+  if (r.ok && r.link) {
+    shareLinksCache = r.shares || shareLinksCache;
+    tunnelState = r.tunnel || tunnelState;
+    const elPass = document.getElementById('sharePass');
+    if (elPass) elPass.value = '';
+    renderTunnelState();
+    renderShareList();
+    const fullUrl = `${shareBaseUrl()}/s/${r.link.token}`;
+    if (r.issued_pin) {
+      const shareText = `🦊 芙芙Link 小房間「${r.link.label}」\n連結：${fullUrl}\n🔑 1小時限時入場碼：${r.issued_pin}（1小時後自動關門不給試！）`;
+      copyText(shareText, `🎲 已建立並複製「連結＋1小時入場碼 ${r.issued_pin}」！直接貼給朋友即可`);
+      alert(`✅ 小房間已建立！（已自動複製到剪貼簿，直接貼給朋友）\n\n連結：${fullUrl}\n🔑 1 小時限時入場碼：${r.issued_pin}\n\n⏱️ 1 小時後大門會自動上鎖，連試密碼都不開放；已入場的朋友不受影響！`);
+    } else if (passcode_mode === 'fixed' && rawPass) {
+      const shareText = `🦊 芙芙Link 小房間「${r.link.label}」\n連結：${fullUrl}\n🔑 房間密碼：${rawPass}`;
+      copyText(shareText, `✨ 已建立並複製「連結＋密碼」！`);
+    } else {
+      copyText(fullUrl, `✨ 已建立小房間並複製連結！直接貼給朋友打開即可`);
+    }
+  } else {
+    toast('❌ ' + (r.error || '建立失敗'));
+  }
+}
+
+async function issueRoomPin(s) {
+  const minsStr = prompt(`🎲 為小房間「${s.label}」產生一組全新的限時入場碼\n\n輸入有效分鐘數（預設 60 = 1 小時，逾時自動關門連密碼都不給試！）：`, '60');
+  if (minsStr === null) return;
+  const ttl_minutes = Math.max(1, Math.min(1440, parseInt(minsStr, 10) || 60));
+  const r = await api('/api/shares/issue_pin', { token: s.token, ttl_minutes, kick_existing: false });
+  if (r.ok && r.pin) {
+    shareLinksCache = r.shares || shareLinksCache;
+    renderShareList();
+    const fullUrl = `${shareBaseUrl()}/s/${s.token}`;
+    const shareText = `🦊 芙芙Link 小房間「${s.label}」\n連結：${fullUrl}\n🔑 限時入場碼：${r.pin}（${ttl_minutes} 分鐘內有效，逾時自動關門！）`;
+    copyText(shareText, `🎲 新入場碼 ${r.pin}（${ttl_minutes}分鐘有效）已連同連結複製！`);
+    alert(`🎲 全新限時入場碼已生成並複製到剪貼簿！\n\n房間：${s.label}\n連結：${fullUrl}\n🔑 入場碼：${r.pin}\n⏱️ 有效時間：${ttl_minutes} 分鐘（逾時自動關門，連測試密碼都不開放！）`);
+  } else {
+    toast('❌ ' + (r.error || '產生入場碼失敗'));
+  }
+}
+
+async function closeRoomDoor(s, kickExisting) {
+  const msg = kickExisting
+    ? `確定要「🔒 關門並踢除所有已入場訪客」嗎？\n（已進房的人 1 秒內全部被踢下線，且門鎖死不給試密碼，直到你再發新 1 小時入場碼！）`
+    : `確定要「🔒 立刻關門」停止新訪客入場嗎？\n（已進房的朋友可繼續玩，新裝置連輸入密碼都不開放！）`;
+  if (!confirm(msg)) return;
+  const r = await api('/api/shares/close_join', { token: s.token, kick_existing: kickExisting });
+  if (r.ok) {
+    shareLinksCache = r.shares || shareLinksCache;
+    renderShareList();
+    toast(kickExisting ? '👢 已踢除全部已入場訪客並鎖死大門！' : '🔒 大門已上鎖！新訪客連密碼都無法測試');
+  } else {
+    toast('❌ ' + (r.error || '操作失敗'));
+  }
+}
+
+async function revokeShare(token) {
+  if (!confirm('確定立即收回這條分享連結？（對方手機畫面會立刻斷線清空！）')) return;
+  const r = await api('/api/shares/revoke', { token });
+  if (r.ok) {
+    shareLinksCache = r.shares || [];
+    renderShareList();
+    toast('🚫 已收回連結並踢離訪客！');
+  }
+}
+
+async function deleteShare(token) {
+  const r = await api('/api/shares/delete', { token });
+  if (r.ok) {
+    shareLinksCache = r.shares || [];
+    renderShareList();
+    toast('🗑️ 已刪除該筆分享紀錄');
+  }
+}
+
+function fmtExpire(ts) {
+  if (!ts) return '♾️ 永久';
+  const d = new Date(ts * 1000);
+  const diffMin = Math.round((ts * 1000 - Date.now()) / 60000);
+  if (diffMin <= 0) return '已過期';
+  if (diffMin < 60) return `剩 ${diffMin} 分鐘`;
+  if (diffMin < 2880) return `剩 ${Math.round(diffMin / 60)} 小時`;
+  return `至 ${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+
+function renderShareList() {
+  const box = document.getElementById('shareList');
+  const cntEl = document.getElementById('shareTotalCount');
+  if (!box) return;
+  const list = shareLinksCache || [];
+  if (cntEl) cntEl.textContent = `${list.length} 條`;
+  if (!list.length) {
+    box.innerHTML = `<div style="color:var(--muted);font-size:12.5px;padding:12px 0;">尚無分享連結。在左側勾選台號（例如 #034、#035）點「✨ 產生並複製分享連結」即可馬上體驗！</div>`;
+    return;
+  }
+  const base = shareBaseUrl();
+  box.innerHTML = '';
+  for (const s of list) {
+    const fullUrl = `${base}/s/${s.token}`;
+    const card = document.createElement('div');
+    card.className = 'share-card' + (!s.active ? ' revoked' : '');
+    let stHtml = '';
+    if (s.revoked) stHtml = `<span class="status-pill off">🚫 已收回</span>`;
+    else if (s.expired) stHtml = `<span class="status-pill off">⌛ 已過期</span>`;
+    else if (s.online_now) stHtml = `<span class="status-pill on">🟢 在線操控 #${String(s.viewing_idx || 0).padStart(3,'0')}</span>`;
+    else stHtml = `<span class="status-pill on" style="opacity:.75;">● 有效待機</span>`;
+
+    const modeBadge = s.can_control
+      ? `<span class="badge" style="color:#86efac;">🎮 操控</span>`
+      : `<span class="badge" style="color:#fcd34d;">👁️ 觀戰</span>`;
+    const syncBadge = (s.can_control && s.can_sync !== false && (s.allowed_ids || []).length > 1)
+      ? `<span class="badge" style="color:#7dd3fc;">🔗 房內同步</span>` : '';
+    const scrBadge = (s.can_control && s.can_scripts)
+      ? `<span class="badge" style="color:#d8b4fe;">🤖 腳本/錄製</span>` : '';
+    let pinBadge = '';
+    if (s.passcode_mode === 'timed') {
+      if (s.join_window_open && s.passcode_expires_at > 0) {
+        const leftMin = Math.max(1, Math.round((s.passcode_expires_at * 1000 - Date.now()) / 60000));
+        pinBadge = `<span class="badge" style="color:#86efac;border-color:#22c55e;">⏱️ 敲門開放中 (剩${leftMin}分)</span>`;
+      } else {
+        pinBadge = `<span class="badge" style="color:#fca5a5;border-color:#dc2626;">🚪 門已鎖死 (不給試碼)</span>`;
+      }
+    } else if (s.has_passcode) {
+      pinBadge = `<span class="badge" style="color:#fcd34d;border-color:#d97706;">🔑 固定密碼鎖</span>`;
+    }
+    const idTags = (s.allowed_ids || []).map(x => '#' + String(x).padStart(3,'0')).join(', ');
+    card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <strong>🏠 ${escHtml(s.label)}</strong>
+          ${pinBadge}${modeBadge}${syncBadge}${scrBadge}
+          <span style="color:#7dd3fc;font-weight:600;">${escHtml(idTags)}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="color:var(--muted);font-size:11.5px;">${escHtml(fmtExpire(s.expires_at))}</span>
+          ${stHtml}
+        </div>
+      </div>
+      <div class="share-url-box">
+        <span style="flex:1;">${escHtml(fullUrl)}</span>
+      </div>
+      <div class="share-actions" style="display:flex;gap:6px;flex-wrap:wrap;"></div>`;
+    const act = card.querySelector('.share-actions');
+    if (s.active) {
+      const bPin = document.createElement('button');
+      bPin.className = 'success sm';
+      bPin.textContent = '🎲 發1小時新密碼';
+      bPin.title = '生成全新 6 碼隨機入場碼（60分鐘內有效，逾時自動關門不給試！）並複製連結＋入場碼';
+      bPin.onclick = () => issueRoomPin(s);
+      act.appendChild(bPin);
+
+      if (s.passcode_mode === 'timed' && s.join_window_open) {
+        const bClose = document.createElement('button');
+        bClose.className = 'sm';
+        bClose.textContent = '🔒 立刻關門';
+        bClose.title = '提前關閉敲門視窗（不給新訪客試碼，已進房的朋友不受影響）';
+        bClose.onclick = () => closeRoomDoor(s, false);
+        act.appendChild(bClose);
+      }
+
+      if (s.has_passcode) {
+        const bKick = document.createElement('button');
+        bKick.className = 'warn sm';
+        bKick.textContent = '👢 踢除已入場';
+        bKick.title = '立刻踢除所有已入場訪客並鎖死大門（原連結保留，下次發新 1 小時碼即可再開！）';
+        bKick.onclick = () => closeRoomDoor(s, true);
+        act.appendChild(bKick);
+      }
+
+      const bCopy = document.createElement('button');
+      bCopy.className = 'primary sm';
+      bCopy.textContent = '📋 複製連結';
+      bCopy.onclick = () => copyText(fullUrl, '📋 已複製小房間連結！');
+      act.appendChild(bCopy);
+
+      const bPrev = document.createElement('button');
+      bPrev.className = 'sm';
+      bPrev.textContent = '📱 本機預覽';
+      bPrev.onclick = () => window.open(`/s/${s.token}`, '_blank');
+      act.appendChild(bPrev);
+
+      const bEdit = document.createElement('button');
+      bEdit.className = 'purple sm';
+      bEdit.textContent = '✏️ 編輯';
+      bEdit.onclick = () => editShareRoom(s);
+      act.appendChild(bEdit);
+
+      const bRev = document.createElement('button');
+      bRev.className = 'danger sm';
+      bRev.textContent = '🚫 收回作廢';
+      bRev.onclick = () => revokeShare(s.token);
+      act.appendChild(bRev);
+    }
+    const bDel = document.createElement('button');
+    bDel.className = 'danger sm';
+    bDel.textContent = '🗑️ 刪除';
+    bDel.onclick = () => deleteShare(s.token);
+    act.appendChild(bDel);
+    box.appendChild(card);
+  }
+}
+
+async function shutdownApp() {
+  if (!confirm('確定要關閉「芙芙多開器」背景 Rust 核心（多撥代理也會一起停止）嗎？')) return;
+  await api('/api/shutdown', {});
+  toast('已結束核心，可以關閉此視窗');
+  setTimeout(() => window.close(), 400);
+}
+
+loadScripts();
+loadLdRecords();
+refreshOverview().then(() => {
+  // 手機窄螢幕開啟時，自動直進「單窗操控」畫面，像 OSLink 一開就看到遊戲！
+  if (window.innerWidth <= 780 && overview.running_count > 0) {
+    switchTab('os');
+  }
+});
+setInterval(() => {
+  if (curTab === 'mgr') refreshOverview();
+  else if (curTab === 'share') refreshShares();
+}, 5000);
+</script>
+</body>
+</html>

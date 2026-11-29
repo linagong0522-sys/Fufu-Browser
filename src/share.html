@@ -1,0 +1,1768 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#000000" />
+<title>🦊 芙芙Link 小房間</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden;
+    background: #000; color: #e6edf3;
+    font-family: "Segoe UI", "Microsoft JhengHei", -apple-system, sans-serif;
+    user-select: none; touch-action: none;
+  }
+  .stage {
+    position: relative; width: 100vw; height: 100dvh;
+    display: flex; align-items: center; justify-content: center; background: #000;
+  }
+  .screen-wrap {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    max-width: 100vw; max-height: 100dvh;
+  }
+  #liveImg {
+    display: block; max-width: 100vw; max-height: 100dvh;
+    width: min(100vw, calc(100dvh * var(--ar, 0.679)));
+    height: min(100dvh, calc(100vw / var(--ar, 0.679)));
+    aspect-ratio: var(--ar, 0.679); object-fit: contain;
+    background: #05080f; cursor: crosshair; touch-action: none; -webkit-user-drag: none;
+  }
+  .top-pill {
+    position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    z-index: 30; display: flex; align-items: center; gap: 6px; padding: 4px 10px; max-width: 96vw;
+    overflow-x: auto; border-radius: 999px; background: rgba(11, 15, 23, 0.78);
+    border: 1px solid rgba(56, 189, 248, 0.35); backdrop-filter: blur(8px);
+    font-size: 12px; color: #e2e8f0; white-space: nowrap;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px #22c55e; flex-shrink: 0; }
+  .dot.off { background: #f59e0b; box-shadow: none; }
+  .dot.err { background: #ef4444; box-shadow: none; }
+  .pill-btn {
+    padding: 2px 8px; border-radius: 999px; border: 1px solid #334155;
+    background: rgba(30, 41, 59, 0.85); color: #cbd5e1; font-size: 11px; cursor: pointer;
+  }
+  .pill-btn.active { background: #0284c7; border-color: #38bdf8; color: #fff; font-weight: 700; }
+  .pill-sync {
+    padding: 2px 8px; border-radius: 999px; border: 1px solid #22c55e;
+    background: rgba(34, 197, 94, 0.22); color: #86efac; font-size: 11px; font-weight: 700; cursor: pointer; display: none;
+  }
+  .pill-sync.show { display: inline-block; }
+
+  #floatBall {
+    position: fixed; right: 14px; bottom: 26%; z-index: 50;
+    width: 48px; height: 48px; border-radius: 50%;
+    background: rgba(15, 23, 42, 0.8); border: 2px solid rgba(56, 189, 248, 0.85);
+    backdrop-filter: blur(8px); color: #fff; font-size: 22px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0,0,0,.6); touch-action: none;
+  }
+  #ballBadge {
+    position: absolute; top: -4px; right: -4px; padding: 1px 5px; border-radius: 999px;
+    background: #22c55e; color: #052e16; font-size: 9px; font-weight: 800; display: none;
+  }
+  #ballBadge.show { display: block; }
+
+  #floatMenu {
+    display: none; position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 60; width: 94vw; max-width: 430px; max-height: 78dvh;
+    background: rgba(13, 19, 31, 0.96); border: 1px solid #38bdf8; border-radius: 16px;
+    backdrop-filter: blur(12px); padding: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.78);
+    flex-direction: column; gap: 10px;
+  }
+  #floatMenu.open { display: flex; }
+  .fm-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+  .fm-tabs { display: flex; gap: 5px; border-bottom: 1px solid #243247; padding-bottom: 8px; }
+  .fm-tab {
+    flex: 1; text-align: center; padding: 6px 4px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    background: #172030; border: 1px solid #263247; color: #94a3b8; cursor: pointer;
+  }
+  .fm-tab.active { background: #0c4a6e; border-color: #38bdf8; color: #fff; }
+  .fm-pane { display: none; flex-direction: column; gap: 9px; overflow-y: auto; max-height: 56dvh; }
+  .fm-pane.active { display: flex; }
+
+  .fm-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .fm-btn {
+    padding: 8px 4px; border-radius: 10px; background: #1e293b; border: 1px solid #334155;
+    color: #e6edf3; font-size: 11.5px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+  }
+  .fm-btn.active { border-color: #38bdf8; background: #0c4a6e; color: #fff; }
+  .fm-btn span.ic { font-size: 17px; }
+  .fm-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .sync-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .sync-chip {
+    display: flex; align-items: center; gap: 5px; padding: 7px 8px; border-radius: 8px;
+    background: #141c2b; border: 1px solid #263247; font-size: 12px; cursor: pointer;
+  }
+  .sync-chip.checked { border-color: #22c55e; background: rgba(34,197,94,.16); color: #86efac; }
+  .param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .param-item { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: #94a3b8; }
+  .log-box {
+    min-height: 110px; max-height: 160px; background: #060910; border: 1px solid #243044; border-radius: 8px;
+    padding: 7px; font-family: Consolas, monospace; font-size: 11px; line-height: 1.4;
+    color: #cbd5e1; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text;
+  }
+  input, select, button {
+    background: #1e293b; color: #e6edf3; border: 1px solid #334155;
+    border-radius: 8px; padding: 6px 10px; font-size: 12.5px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; font-weight: 600; }
+  button.success { background: #15803d; border-color: #22c55e; color: #fff; font-weight: 600; }
+  button.purple { background: #6d28d9; border-color: #8b5cf6; color: #fff; font-weight: 600; }
+  button.danger { background: #991b1b; border-color: #ef4444; color: #fff; font-weight: 600; }
+
+  #overlay {
+    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    background: rgba(5, 8, 15, 0.92); padding: 24px; text-align: center;
+  }
+  #overlay.hide { display: none; }
+  .ov-card {
+    max-width: 340px; width: 100%; background: #131924; border: 1px solid #263247;
+    border-radius: 16px; padding: 24px 20px; box-shadow: 0 12px 32px rgba(0,0,0,.55);
+  }
+  .ov-ic { font-size: 42px; margin-bottom: 10px; }
+  .ov-title { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+  .ov-desc { font-size: 13px; color: #94a3b8; line-height: 1.55; }
+
+  .click-ripple {
+    position: absolute; width: 26px; height: 26px; border-radius: 50%;
+    border: 2px solid #38bdf8; background: rgba(56,189,248,.35);
+    pointer-events: none; transform: translate(-50%,-50%); animation: pop .36s ease-out forwards;
+  }
+  @keyframes pop {
+    from { opacity: 1; transform: translate(-50%,-50%) scale(.45); }
+    to { opacity: 0; transform: translate(-50%,-50%) scale(1.9); }
+  }
+  .toast {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 80;
+    background: rgba(15, 23, 42, 0.94); border: 1px solid #38bdf8; color: #fff;
+    padding: 7px 14px; border-radius: 999px; font-size: 12.5px; display: none; max-width: 90vw; text-align: center;
+  }
+  /* ⌨️ 獨立快捷鍵盤按鈕（與浮球保持恆定間距，任何螢幕高度都不重疊） */
+  #kbdBtn {
+    position: fixed; right: 14px; bottom: calc(26% + 60px); z-index: 49;
+    width: 44px; height: 44px; border-radius: 50%;
+    background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(56, 189, 248, 0.65);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.45);
+    transition: transform .15s, border-color .15s;
+  }
+  #kbdBtn:active { transform: scale(.92); }
+  #kbdBtn.pulse { border-color: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.35); }
+  /* ⌨️ 貼底半透明快捷打字條（點到遊戲輸入框自動滑出，不擋畫面） */
+  #quickImeBar {
+    position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 65;
+    max-width: 520px; margin: 0 auto;
+    background: rgba(15, 23, 42, 0.95); border: 1px solid #38bdf8; border-radius: 14px;
+    padding: 8px; display: none; flex-direction: column; gap: 6px;
+    backdrop-filter: blur(12px); box-shadow: 0 10px 28px rgba(0,0,0,.65);
+  }
+  #quickImeBar.open { display: flex; }
+  .ime-row { display: flex; gap: 6px; align-items: center; }
+  .ime-row input { flex: 1; font-size: 15px; padding: 8px 10px; background: #0b1120; border-color: #38bdf8; }
+  .ime-mini { padding: 6px 9px; font-size: 12px; white-space: nowrap; }
+  /* ⊞ OSLink 風格多窗同屏縮圖牆 */
+  #wallOverlay {
+    position: fixed; inset: 0; z-index: 55; background: rgba(7, 10, 18, 0.96);
+    display: none; flex-direction: column; padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 12px;
+    gap: 10px; overflow: hidden;
+  }
+  #wallOverlay.open { display: flex; }
+  .wall-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 6px 10px; background: #131924; border: 1px solid #263247; border-radius: 12px;
+  }
+  .wall-grid {
+    flex: 1; overflow-y: auto; display: grid; gap: 10px; align-content: start;
+    grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  }
+  .wall-card {
+    background: #111827; border: 1.5px solid #263247; border-radius: 12px; overflow: hidden;
+    display: flex; flex-direction: column; cursor: pointer; transition: border-color .15s, transform .12s;
+  }
+  .wall-card:hover { border-color: #38bdf8; transform: translateY(-1px); }
+  .wall-card.active { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56,189,248,.35); }
+  .wall-card.synced { border-color: #22c55e; }
+  .wall-thumb-wrap {
+    position: relative; width: 100%; aspect-ratio: 9 / 15; background: #05070d;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .wall-thumb { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .wall-foot {
+    padding: 5px 7px; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    font-size: 11.5px; background: #0d1320;
+  }
+  .wall-sync-btn {
+    padding: 2px 6px; font-size: 10.5px; border-radius: 999px;
+    background: #1e293b; border: 1px solid #334155; color: #cbd5e1;
+  }
+  .wall-sync-btn.on { background: rgba(34,197,94,.22); border-color: #22c55e; color: #86efac; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="top-pill" id="topPill">
+  <span class="dot off" id="stDot"></span>
+  <span id="stLabel">連線中...</span>
+  <button class="pill-btn" id="wallToggleBtn" style="display:none;background:rgba(56,189,248,.16);border-color:#38bdf8;color:#7dd3fc;" onclick="toggleWall(true)">⊞ 多窗牆</button>
+  <span id="switchPills" style="display:inline-flex;gap:4px;"></span>
+  <span class="pill-sync" id="topSyncBadge" onclick="openMenuTab('sync')">🔗 1控1</span>
+  <span id="stMs" style="color:#7dd3fc;font-size:11px;"></span>
+</div>
+
+<div id="wallOverlay">
+  <div class="wall-head">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong style="font-size:14px;">⊞ 多窗同屏縮圖牆</strong>
+      <span id="wallSub" style="font-size:12px;color:#94a3b8;">點擊任意畫面秒進高清操作</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="success" style="padding:5px 10px;font-size:12px;" onclick="syncRoomAll(); renderWallGrid();">🔗 全選同步</button>
+      <button style="padding:5px 10px;font-size:12px;" onclick="syncRoomClear(); renderWallGrid();">清空同步</button>
+      <button class="primary" style="padding:5px 11px;font-size:12px;" onclick="toggleWall(false)">✕ 返回畫面</button>
+    </div>
+  </div>
+  <div class="wall-grid" id="wallGrid"></div>
+</div>
+
+<div class="stage">
+  <div class="screen-wrap" id="screenWrap">
+    <canvas id="liveImg" aria-label="遠端遊戲畫面"></canvas>
+  </div>
+</div>
+
+<div id="overlay">
+  <div class="ov-card">
+    <div class="ov-ic" id="ovIc">🦊</div>
+    <div class="ov-title" id="ovTitle">正在進入 芙芙Link 小房間...</div>
+    <div class="ov-desc" id="ovDesc">請稍候片刻</div>
+    <div id="pinBox" style="display:none;margin-top:14px;flex-direction:column;gap:8px;">
+      <input id="pinInput" type="password" placeholder="請輸入小房間密碼" style="width:100%;text-align:center;font-size:15px;letter-spacing:2px;padding:10px;" onkeydown="if(event.key==='Enter') unlockRoom()" />
+      <button class="primary" style="width:100%;padding:10px;font-size:14px;" onclick="unlockRoom()">🔓 解鎖進入小房間</button>
+      <div id="pinErr" style="color:#f87171;font-size:12px;min-height:16px;"></div>
+    </div>
+  </div>
+</div>
+
+<div id="kbdBtn" class="ctrl-only" title="點擊叫出快捷打字條 / 手機鍵盤" onclick="toggleQuickIme()">⌨️</div>
+<div id="quickImeBar">
+  <div class="ime-row">
+    <input id="quickImeInput" type="text" autocomplete="off" enterkeyhint="send" placeholder="直接輸入文字，按「送出」進遊戲框..." onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();sendQuickIme(false);}else if(event.key==='Escape'){closeQuickIme();}" />
+    <button class="primary" style="padding:8px 13px;font-size:13.5px;" onclick="sendQuickIme(false)">送出</button>
+    <button class="ime-mini" onclick="closeQuickIme()" title="收起鍵盤條">✕</button>
+  </div>
+  <div class="ime-row" style="justify-content:space-between;font-size:11.5px;color:#94a3b8;">
+    <span id="quickImeHint">💡 電腦直接敲鍵盤就能打字；手機打完按「送出」</span>
+    <div style="display:flex;gap:5px;">
+      <button class="ime-mini" onclick="sendKeyFast('Backspace')" title="刪掉遊戲輸入框最後一字">⌫ 刪字</button>
+      <button class="ime-mini" onclick="sendQuickIme(true)" title="送出文字並順便按確認/Enter">↵ 送出+確認</button>
+    </div>
+  </div>
+</div>
+
+<div id="floatBall" title="點擊開關小房間控制台 / 可自由拖曳">
+  🦊
+  <span id="ballBadge"></span>
+</div>
+<div id="floatMenu">
+  <div class="fm-head">
+    <strong id="fmTitle">🦊 芙芙Link 小房間</strong>
+    <button onclick="toggleMenu(false)" style="padding:3px 9px;font-size:12px;">✕ 收起</button>
+  </div>
+  <div class="fm-tabs">
+    <div class="fm-tab active" id="ftabCtrl" onclick="switchMenuTab('ctrl')">🎮 控制</div>
+    <div class="fm-tab" id="ftabSync" onclick="switchMenuTab('sync')" style="display:none;">🔗 房內同步</div>
+    <div class="fm-tab" id="ftabBot" onclick="switchMenuTab('bot')" style="display:none;">🤖 自動化腳本</div>
+    <div class="fm-tab" id="ftabRec" onclick="switchMenuTab('rec')" style="display:none;">📼 錄製</div>
+  </div>
+
+  <!-- 分頁 1：控制 -->
+  <div class="fm-pane active" id="fpaneCtrl">
+    <div class="fm-row" id="fmSwitchRow" style="display:none;">
+      <button onclick="stepMachine(-1)">◀</button>
+      <select id="fmSel" style="flex:1;" onchange="selectMachine(Number(this.value))"></select>
+      <button onclick="stepMachine(1)">▶</button>
+    </div>
+    <div class="fm-grid">
+      <button class="fm-btn" id="spdSlow" onclick="setSpeed('eco')"><span class="ic">📶</span>省流 15F</button>
+      <button class="fm-btn active" id="spdMid" onclick="setSpeed('smooth')"><span class="ic">⚡</span>高清 30F</button>
+      <button class="fm-btn" id="spdFast" onclick="setSpeed('ultra')"><span class="ic">💎</span>超清 60F</button>
+      <button class="fm-btn" onclick="toggleFull()"><span class="ic">⛶</span>全螢幕</button>
+      <button class="fm-btn ctrl-only" onclick="doBack()"><span class="ic">⬅</span>返回</button>
+      <button class="fm-btn ctrl-only" onclick="doReload()"><span class="ic">↻</span>重整</button>
+      <button class="fm-btn ctrl-only" onclick="sendKey('Backspace')"><span class="ic">⌫</span>退格</button>
+      <button class="fm-btn ctrl-only" onclick="sendKey('Enter')"><span class="ic">↵</span>確認</button>
+    </div>
+    <div class="fm-row ctrl-only">
+      <input id="txtBox" type="text" placeholder="輸入文字送到目前畫面..." style="flex:1;" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter') sendText()" />
+      <button class="primary" onclick="sendText()">送出</button>
+    </div>
+  </div>
+
+  <!-- 分頁 2：🏠 小房間一控多同步 -->
+  <div class="fm-pane" id="fpaneSync">
+    <div class="fm-row" style="justify-content:space-between;">
+      <span style="font-size:12px;color:#94a3b8;">主控：<b id="syncMasterLbl" style="color:#38bdf8;">#---</b></span>
+      <div style="display:flex;gap:5px;">
+        <button class="success" style="padding:4px 9px;font-size:12px;" onclick="syncRoomAll()">全選房內在線</button>
+        <button style="padding:4px 9px;font-size:12px;" onclick="syncRoomClear()">清空</button>
+      </div>
+    </div>
+    <div style="font-size:11.5px;color:#94a3b8;">
+      勾選本小房間內的其他機台後，你在畫面上點擊或滑動，勾選台會毫秒同步操作！（僅限本房間授權機台，絕不影響他人）
+    </div>
+    <div class="sync-grid" id="roomSyncGrid"></div>
+  </div>
+
+  <!-- 分頁 3：🤖 自動化腳本腳本 -->
+  <div class="fm-pane" id="fpaneBot">
+    <div class="fm-row">
+      <select id="botSel" style="flex:1;" onchange="renderBotParams()"></select>
+      <button onclick="loadRoomScripts()" style="padding:5px 8px;">🔄</button>
+    </div>
+    <div id="botDesc" style="font-size:11.5px;color:#94a3b8;"></div>
+    <div class="param-grid" id="botParams"></div>
+    <div class="fm-row">
+      <button class="success" style="flex:1;" onclick="runBot(false)">▶ 本台開跑</button>
+      <button class="purple" style="flex:1;" onclick="runBot(true)">▶ 房內同步全跑</button>
+      <button class="danger" onclick="stopBot(false)">⏹ 停本台</button>
+      <button class="danger" onclick="stopBot(true)">⏹ 停整房</button>
+    </div>
+    <div class="fm-row" style="justify-content:space-between;font-size:11.5px;">
+      <span id="botLogTitle" style="color:#7dd3fc;">執行日誌</span>
+      <span id="botLogState" style="color:#94a3b8;">待命</span>
+    </div>
+    <div class="log-box" id="botLogBox">選好上方教本點「▶ 本台開跑」或「▶ 房內同步全跑」即可在這裡看即時輸出。</div>
+  </div>
+
+  <!-- 分頁 4：📼 .record 錄製腳本 -->
+  <div class="fm-pane" id="fpaneRec">
+    <div class="fm-row">
+      <select id="recSel" style="flex:1;"></select>
+      <button onclick="loadRoomScripts()" style="padding:5px 8px;">🔄</button>
+    </div>
+    <div class="fm-row">
+      <select id="recSpeed">
+        <option value="1">1x 倍速</option>
+        <option value="2">2x 倍速</option>
+        <option value="4">4x 倍速</option>
+      </select>
+      <select id="recMode" onchange="document.getElementById('recLoops').disabled=(this.value==='infinite')">
+        <option value="count">指定次數</option>
+        <option value="infinite">♾️ 無限循環</option>
+      </select>
+      <input id="recLoops" type="number" min="1" max="9999" value="1" style="width:64px;" />
+      <span style="font-size:12px;color:#94a3b8;">次</span>
+    </div>
+    <div class="fm-row">
+      <button class="primary" style="flex:1;" onclick="playRec(false)">▶ 本台播</button>
+      <button class="purple" style="flex:1;" onclick="playRec(true)">▶ 房內同步全播</button>
+      <button class="danger" onclick="stopRec(false)">⏹ 停本台</button>
+      <button class="danger" onclick="stopRec(true)">⏹ 停整房</button>
+    </div>
+    <div id="recActiveHint" style="font-size:11.5px;color:#7dd3fc;"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const TOKEN = location.pathname.replace(/^\/s\//, '').split('/')[0].trim();
+let info = null;
+let curIdx = null;
+let syncIds = new Set();
+let roomScripts = [];
+let roomRecords = [];
+let curMenuTab = 'ctrl';
+const SPEED_PRESETS = {
+  eco:    { ms: 180, q: 72, fps: 15, every_nth: 2, hd: 0, bitrate: 750,  label: '📶 省流 15F（原視窗省流量）' },
+  smooth: { ms: 90,  q: 82, fps: 30, every_nth: 1, hd: 1, bitrate: 1800, label: '⚡ 高清 30F（H.264 硬體影片流）' },
+  ultra:  { ms: 65,  q: 90, fps: 60, every_nth: 1, hd: 2, bitrate: 3200, label: '💎 超清 60F（OSLink 級極致絲滑）' },
+};
+let speedKey = 'smooth';
+let frameDelay = SPEED_PRESETS.smooth.ms;
+let jpegQuality = SPEED_PRESETS.smooth.q;
+let alive = true;
+let paused = false;
+let pulling = false;
+let pullTimer = null;
+let logTimer = null;
+let lastBlobUrl = null;
+let dragStart = null;
+let failStreak = 0;
+
+// ====== 🦊 芙芙Link v5.0 WebSocket H.264 硬解 ＋ JPEG 雙引擎狀態 ======
+let streamWs = null;
+let wsOpen = false;
+let wsFailCount = 0;
+let wsReconnectTimer = null;
+let wsPingTimer = null;
+let wsLastAliveAt = 0;
+let wsRttMs = 0;
+let renderFramesCount = 0;
+let displayFps = 0;
+let drawingFrame = false;
+let pendingFrameBuf = null;
+let lastTouchMoveAt = 0;
+let wsDragging = false;
+let preferCodec = (typeof VideoDecoder === 'function') ? 'h264' : 'jpeg';
+let activeCodec = 'jpeg';
+let h264Decoder = null;
+let h264ConfiguredW = 0;
+let h264ConfiguredH = 0;
+let h264ConfiguredCodec = '';
+let h264GotKey = false;
+let h264ChunkTs = 0;
+let h264ErrorCount = 0;
+let wallOpen = false;
+let wallTimer = null;
+let wallRefreshing = false;
+let lastWallIdsKey = '';
+let wallScrollTimer = null;
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.display = 'none', 2300);
+}
+
+function showOverlay(ic, title, desc, showPin) {
+  document.getElementById('ovIc').textContent = ic;
+  document.getElementById('ovTitle').textContent = title;
+  document.getElementById('ovDesc').textContent = desc;
+  const pb = document.getElementById('pinBox');
+  if (pb) pb.style.display = showPin ? 'flex' : 'none';
+  if (showPin) {
+    const inp = document.getElementById('pinInput');
+    if (inp) setTimeout(() => inp.focus(), 60);
+  }
+  document.getElementById('overlay').classList.remove('hide');
+}
+function hideOverlay() {
+  document.getElementById('overlay').classList.add('hide');
+}
+
+function showJoinClosedGate(label, errMsg) {
+  clearTimeout(pullTimer);
+  document.getElementById('stDot').className = 'dot err';
+  document.getElementById('stLabel').textContent = '🚪 門已關閉';
+  // 門關上時完全隱藏密碼輸入框，連測試都不給測！
+  showOverlay(
+    '🚪',
+    label ? `小房間「${label}」已關門` : '小房間目前未開放加入',
+    errMsg || '目前不在 1 小時限時敲門視窗內，系統不開放測試密碼。請向房主索取新的 1 小時入場碼後重新整理此頁！',
+    false
+  );
+}
+
+function showPasscodeGate(label, errMsg, pinExpiresAt) {
+  clearTimeout(pullTimer);
+  document.getElementById('stDot').className = 'dot off';
+  document.getElementById('stLabel').textContent = '🔑 需入場碼解鎖';
+  const pe = document.getElementById('pinErr');
+  if (pe) pe.textContent = errMsg || '';
+  let desc = '主人已為此小房間開啟密碼保護，請輸入入場碼進入';
+  if (pinExpiresAt && pinExpiresAt > 0) {
+    const mins = Math.max(1, Math.round((pinExpiresAt * 1000 - Date.now()) / 60000));
+    desc = `⏱️ 限時敲門視窗開放中（剩餘約 ${mins} 分鐘，逾時將自動關門不開放試碼），請輸入房主給的 6 碼入場碼：`;
+  }
+  showOverlay('🔑', label ? `小房間「${label}」` : '請輸入小房間入場碼', desc, true);
+}
+
+async function unlockRoom() {
+  const inp = document.getElementById('pinInput');
+  const pe = document.getElementById('pinErr');
+  const pw = (inp ? inp.value : '').trim();
+  if (!pw) { if (pe) pe.textContent = '請先輸入入場碼'; return; }
+  if (pe) pe.textContent = '驗證中...';
+  try {
+    const r = await fetch(`/api/guest/${TOKEN}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: pw })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (d && d.join_closed) {
+      showJoinClosedGate(info ? info.label : '', d.error || '');
+      return;
+    }
+    if (r.ok && d.ok) {
+      if (inp) inp.value = '';
+      if (pe) pe.textContent = '';
+      const ok = await loadInfo(false);
+      if (ok) {
+        startRoomLoops();
+        startStream();
+      }
+    } else {
+      if (pe) pe.textContent = d.error || '入場密碼錯誤，請再試一次';
+    }
+  } catch (e) {
+    if (pe) pe.textContent = '連線失敗，請稍後重試';
+  }
+}
+
+function toggleMenu(force) {
+  const m = document.getElementById('floatMenu');
+  if (typeof force === 'boolean') m.classList.toggle('open', force);
+  else m.classList.toggle('open');
+  if (m.classList.contains('open')) {
+    if (info && info.can_scripts && !roomScripts.length) loadRoomScripts();
+    if (curMenuTab === 'bot') pullBotLog();
+  }
+}
+
+function openMenuTab(tab) {
+  toggleMenu(true);
+  switchMenuTab(tab);
+}
+
+function switchMenuTab(tab) {
+  curMenuTab = tab;
+  for (const [k, cap] of [['ctrl','Ctrl'],['sync','Sync'],['bot','Bot'],['rec','Rec']]) {
+    const t = document.getElementById('ftab' + cap);
+    const p = document.getElementById('fpane' + cap);
+    if (t) t.classList.toggle('active', k === tab);
+    if (p) p.classList.toggle('active', k === tab);
+  }
+  if (tab === 'sync') renderRoomSyncGrid();
+  if ((tab === 'bot' || tab === 'rec') && info && info.can_scripts) {
+    loadRoomScripts();
+    if (tab === 'bot') pullBotLog();
+  }
+}
+
+function toggleFull() {
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(() => {
+      toast('💡 iOS Safari 請點底部「分享 → 加入主畫面」即可真全螢幕');
+    });
+  } else if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  } else {
+    toast('💡 iOS Safari 請點底部「分享 → 加入主畫面」即可真全螢幕');
+  }
+  toggleMenu(false);
+}
+
+function setSpeed(key) {
+  const p = SPEED_PRESETS[key] || SPEED_PRESETS.smooth;
+  speedKey = SPEED_PRESETS[key] ? key : 'smooth';
+  frameDelay = p.ms;
+  jpegQuality = p.q;
+  document.getElementById('spdSlow').classList.toggle('active', speedKey === 'eco');
+  document.getElementById('spdMid').classList.toggle('active', speedKey === 'smooth');
+  document.getElementById('spdFast').classList.toggle('active', speedKey === 'ultra');
+  if (wsOpen && curIdx !== null && !paused) sendWsWatch();
+  toast(p.label);
+}
+
+async function guestPost(ep, body) {
+  if (!info || !info.can_control || curIdx === null) return null;
+  try {
+    const r = await fetch(`/api/guest/${TOKEN}/${ep}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) {
+      showPasscodeGate(info ? info.label : '', d.error || '請重新輸入小房間密碼');
+      return null;
+    }
+    if (r.status === 403) {
+      if (d.error && (d.error.includes('收回') || d.error.includes('過期') || d.error.includes('不存在'))) {
+        handleRevoked(d.error);
+      } else {
+        toast('⚠️ ' + (d.error || '無權限執行此操作'));
+      }
+      return null;
+    }
+    setTimeout(triggerFastFrame, 70);
+    return d;
+  } catch (e) {
+    return null;
+  }
+}
+
+function handleRevoked(reason) {
+  alive = false;
+  clearTimeout(pullTimer);
+  clearTimeout(wsReconnectTimer);
+  clearInterval(wsPingTimer);
+  clearInterval(logTimer);
+  clearInterval(wallTimer);
+  wallOpen = false;
+  const wallEl = document.getElementById('wallOverlay');
+  if (wallEl) wallEl.classList.remove('open');
+  closeStreamWs();
+  if (lastBlobUrl) { URL.revokeObjectURL(lastBlobUrl); lastBlobUrl = null; }
+  const cv = document.getElementById('liveImg');
+  if (cv && cv.getContext) {
+    const ctx = cv.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, cv.width, cv.height);
+  }
+  document.getElementById('stDot').className = 'dot err';
+  document.getElementById('stLabel').textContent = '已斷線';
+  showOverlay('🔒', '小房間連結已失效', reason || '此連結已過期或已被主人收回，請向主人索取新連結。');
+}
+
+async function loadInfo(silent) {
+  try {
+    const r = await fetch(`/api/guest/${TOKEN}/info`);
+    const d = await r.json().catch(() => ({}));
+    if (d && d.join_closed) {
+      showJoinClosedGate(d.label || '', d.error || '');
+      return false;
+    }
+    if (d && d.need_passcode) {
+      showPasscodeGate(d.label || '', '', d.pin_expires_at || 0);
+      return false;
+    }
+    if (!r.ok || !d.ok) {
+      handleRevoked(d.error || '分享連結不存在或已收回');
+      return false;
+    }
+    info = d;
+    document.title = `🦊 芙芙Link · ${d.label || '遠端小房間'}`;
+    for (const el of document.querySelectorAll('.ctrl-only')) {
+      el.style.display = d.can_control ? '' : 'none';
+    }
+    const list = d.machines || [];
+    const allowedSet = new Set(list.map(m => m.idx));
+    for (const id of Array.from(syncIds)) {
+      if (!allowedSet.has(id) || id === curIdx) syncIds.delete(id);
+    }
+
+    document.getElementById('ftabSync').style.display = (d.can_control && d.can_sync && list.length > 1) ? '' : 'none';
+    document.getElementById('ftabBot').style.display = (d.can_control && d.can_scripts) ? '' : 'none';
+    document.getElementById('ftabRec').style.display = (d.can_control && d.can_scripts) ? '' : 'none';
+
+    const pills = document.getElementById('switchPills');
+    const sel = document.getElementById('fmSel');
+    const swRow = document.getElementById('fmSwitchRow');
+    const wallBtn = document.getElementById('wallToggleBtn');
+    pills.innerHTML = '';
+    sel.innerHTML = '';
+    if (wallBtn) wallBtn.style.display = list.length > 1 ? 'inline-block' : 'none';
+    if (list.length > 1) {
+      swRow.style.display = 'flex';
+      // 機台超過 6 台時頂部只保留最多 5 顆快速切換，避免頂條太寬（全部台號點「⊞ 多窗牆」一覽無遺！）
+      const showPills = list.length > 6 ? list.slice(0, 5) : list;
+      for (const m of showPills) {
+        const b = document.createElement('button');
+        b.className = 'pill-btn' + (m.idx === curIdx ? ' active' : '');
+        const marks = (m.bot_name ? '🤖' : '') + (m.ld_name ? '📼' : '');
+        b.textContent = `#${String(m.idx).padStart(3,'0')}${marks}`;
+        b.onclick = () => selectMachine(m.idx);
+        pills.appendChild(b);
+      }
+      for (const m of list) {
+        const o = document.createElement('option');
+        o.value = m.idx;
+        o.textContent = `#${String(m.idx).padStart(3,'0')} ${m.note} ${m.running ? '●' : '○'}${(m.bot_name ? ' 🤖' : '') + (m.ld_name ? ' 📼' : '')}`;
+        if (m.idx === curIdx) o.selected = true;
+        sel.appendChild(o);
+      }
+    } else {
+      swRow.style.display = 'none';
+    }
+    if (wallOpen) renderWallGrid();
+    if (curIdx === null || !allowedSet.has(curIdx)) {
+      if (list.length > 0) {
+        const firstRun = list.find(x => x.running) || list[0];
+        selectMachine(firstRun.idx, true);
+      }
+    }
+    updateTopLabel();
+    renderRoomSyncGrid();
+    return true;
+  } catch (e) {
+    if (!silent) showOverlay('📡', '無法連線主機', '請檢查網路連線或確認主人電腦已開啟外網通道。');
+    return false;
+  }
+}
+
+function updateTopLabel() {
+  if (!info) return;
+  const m = (info.machines || []).find(x => x.idx === curIdx);
+  const modeTxt = info.can_control ? '🏠' : '👁️觀戰';
+  const tag = m ? `#${String(m.idx).padStart(3,'0')}` : '';
+  document.getElementById('stLabel').textContent = `${modeTxt} ${info.label || ''} ${info.machines.length === 1 ? tag : ''}`.trim();
+  document.getElementById('fmTitle').textContent = `🏠 ${info.label || '小房間'} (${tag || '---'})`;
+  for (const b of document.querySelectorAll('#switchPills .pill-btn')) {
+    b.classList.toggle('active', b.textContent.startsWith(tag));
+  }
+  const sel = document.getElementById('fmSel');
+  if (sel && curIdx !== null) sel.value = String(curIdx);
+
+  const sCnt = syncIds.size;
+  const tSync = document.getElementById('topSyncBadge');
+  const bBadge = document.getElementById('ballBadge');
+  if (sCnt > 0 && info.can_sync && info.can_control) {
+    const lbl = `1控${sCnt + 1}`;
+    tSync.textContent = `🔗 ${lbl}`;
+    tSync.classList.add('show');
+    bBadge.textContent = lbl;
+    bBadge.classList.add('show');
+  } else {
+    tSync.classList.remove('show');
+    bBadge.classList.remove('show');
+  }
+}
+
+function selectMachine(idx, skipPull) {
+  curIdx = idx;
+  syncIds.delete(idx);
+  failStreak = 0;
+  // 若僅偶發解碼錯誤（< 3 次），切台時允許重新嘗試 H.264 硬解
+  if (typeof VideoDecoder === 'function' && h264ErrorCount < 3) {
+    preferCodec = 'h264';
+  }
+  updateTopLabel();
+  renderRoomSyncGrid();
+  if (!skipPull) {
+    if (wsOpen) sendWsWatch();
+    else triggerFastFrame();
+  }
+  if (curMenuTab === 'bot') pullBotLog();
+}
+
+function stepMachine(delta) {
+  if (!info || !info.machines || info.machines.length < 2) return;
+  const arr = info.machines;
+  const pos = arr.findIndex(x => x.idx === curIdx);
+  selectMachine(arr[(pos + delta + arr.length) % arr.length].idx);
+}
+
+/* ====== 房內一控多同步 ====== */
+function renderRoomSyncGrid() {
+  const grid = document.getElementById('roomSyncGrid');
+  const mLbl = document.getElementById('syncMasterLbl');
+  if (mLbl) mLbl.textContent = curIdx !== null ? `#${String(curIdx).padStart(3,'0')}` : '#---';
+  if (!grid || !info) return;
+  grid.innerHTML = '';
+  const others = (info.machines || []).filter(m => m.idx !== curIdx);
+  for (const m of others) {
+    const checked = syncIds.has(m.idx);
+    const lbl = document.createElement('label');
+    lbl.className = 'sync-chip' + (checked ? ' checked' : '');
+    lbl.innerHTML = `<input type="checkbox" ${checked ? 'checked' : ''} /> #${String(m.idx).padStart(3,'0')}${m.running ? '●' : '○'}`;
+    lbl.querySelector('input').onchange = (e) => {
+      if (e.target.checked) syncIds.add(m.idx); else syncIds.delete(m.idx);
+      updateTopLabel();
+      renderRoomSyncGrid();
+    };
+    grid.appendChild(lbl);
+  }
+}
+
+function syncRoomAll() {
+  if (!info) return;
+  syncIds.clear();
+  for (const m of (info.machines || [])) {
+    if (m.idx !== curIdx && m.running) syncIds.add(m.idx);
+  }
+  updateTopLabel();
+  renderRoomSyncGrid();
+  toast(syncIds.size ? `🔗 已同步房內 ${syncIds.size} 台從機（1控${syncIds.size + 1}）` : '房內目前沒有其他運行中的機台');
+}
+
+function syncRoomClear() {
+  syncIds.clear();
+  updateTopLabel();
+  renderRoomSyncGrid();
+  toast('已清空房內同步（回到單台操控）');
+}
+
+/* ====== 小房間授權自動化腳本 & .record 錄製 ====== */
+async function loadRoomScripts() {
+  if (!info || !info.can_scripts) return;
+  try {
+    const r = await fetch(`/api/guest/${TOKEN}/scripts`);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) return;
+    roomScripts = d.scripts || [];
+    roomRecords = d.records || [];
+
+    const bsel = document.getElementById('botSel');
+    const prevB = bsel.value;
+    bsel.innerHTML = '';
+    for (const s of roomScripts) {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = s.id >= 10000 ? s.name : `#${s.id + 1} ${s.name}`;
+      bsel.appendChild(o);
+    }
+    if (prevB && roomScripts.some(s => String(s.id) === prevB)) bsel.value = prevB;
+    renderBotParams();
+
+    const rsel = document.getElementById('recSel');
+    const prevR = rsel.value;
+    rsel.innerHTML = '';
+    if (!roomRecords.length) {
+      rsel.innerHTML = '<option value="">尚無 .record 錄製檔</option>';
+    } else {
+      for (const rec of roomRecords) {
+        const o = document.createElement('option');
+        o.value = rec.file_name;
+        o.textContent = `${rec.display_name} (${rec.actions_count}步 / ${(rec.duration_ms/1000).toFixed(1)}s)`;
+        rsel.appendChild(o);
+      }
+      if (prevR && roomRecords.some(x => x.file_name === prevR)) rsel.value = prevR;
+    }
+
+    const ldMap = d.ld_playing || {};
+    const playingEntries = Object.entries(ldMap);
+    const hint = document.getElementById('recActiveHint');
+    if (hint) {
+      hint.textContent = playingEntries.length
+        ? '播放中：' + playingEntries.map(([k, v]) => `#${String(k).padStart(3,'0')}(${v})`).join('、')
+        : '目前房內無播放中的錄製腳本';
+    }
+  } catch (e) {}
+}
+
+function renderBotParams() {
+  const sel = document.getElementById('botSel');
+  const def = roomScripts.find(s => String(s.id) === sel.value);
+  const desc = document.getElementById('botDesc');
+  const grid = document.getElementById('botParams');
+  grid.innerHTML = '';
+  if (!def) { desc.textContent = ''; return; }
+  desc.textContent = def.desc || '';
+  for (const p of (def.params || [])) {
+    const d = document.createElement('div');
+    d.className = 'param-item';
+    d.innerHTML = `<label>${escHtml(p.label)}</label><input id="gsp_${escHtml(p.key)}" type="text" value="${escHtml(p.default ?? '')}" />`;
+    grid.appendChild(d);
+  }
+}
+
+function collectBotParams() {
+  const sel = document.getElementById('botSel');
+  const def = roomScripts.find(s => String(s.id) === sel.value);
+  const out = {};
+  if (!def) return out;
+  for (const p of (def.params || [])) {
+    const el = document.getElementById('gsp_' + p.key);
+    if (el) out[p.key] = el.value;
+  }
+  return out;
+}
+
+function roomTargetIds(withGroup) {
+  if (!withGroup) return curIdx !== null ? [curIdx] : [];
+  if (syncIds.size > 0) return [curIdx, ...Array.from(syncIds)].filter(x => x !== null);
+  return (info?.machines || []).filter(m => m.running).map(m => m.idx);
+}
+
+async function runBot(withGroup) {
+  const ids = roomTargetIds(withGroup);
+  if (!ids.length) return toast('沒有可執行的在線機台');
+  const script_id = Number(document.getElementById('botSel').value);
+  const params = collectBotParams();
+  const r = await guestPost('script/run', { ids, script_id, params, read_only: false });
+  if (r && r.ok) {
+    const okCnt = (r.results || []).filter(x => x.ok).length;
+    toast(`🤖 已在房內 ${okCnt} 台啟動自動化腳本！`);
+    pullBotLog();
+    loadInfo(true);
+  }
+}
+
+async function stopBot(allRoom) {
+  const ids = allRoom ? (info?.machines || []).map(m => m.idx) : (curIdx !== null ? [curIdx] : []);
+  if (!ids.length) return;
+  const r = await guestPost('script/stop', { ids });
+  if (r && r.ok) {
+    toast(allRoom ? `⏹ 已停止本小房間全部 ${ids.length} 台腳本` : `⏹ 已停止 #${String(curIdx).padStart(3,'0')} 腳本`);
+    pullBotLog();
+    loadInfo(true);
+  }
+}
+
+async function pullBotLog() {
+  if (!info || !info.can_scripts || curIdx === null) return;
+  try {
+    const r = await fetch(`/api/guest/${TOKEN}/script/log/${curIdx}`);
+    const d = await r.json().catch(() => ({}));
+    const box = document.getElementById('botLogBox');
+    const title = document.getElementById('botLogTitle');
+    const st = document.getElementById('botLogState');
+    if (!d.has_task) {
+      title.textContent = `#${String(curIdx).padStart(3,'0')} 執行日誌`;
+      st.textContent = '待命中';
+      st.style.color = '#94a3b8';
+      return;
+    }
+    title.textContent = `#${String(curIdx).padStart(3,'0')} · ${d.script_name}`;
+    st.textContent = d.running ? '● 執行中' : `已結束 (exit=${d.exit_code})`;
+    st.style.color = d.running ? '#4ade80' : '#f59e0b';
+    const atBot = (box.scrollHeight - box.scrollTop - box.clientHeight) < 36;
+    box.textContent = (d.lines || []).join('\n');
+    if (atBot) box.scrollTop = box.scrollHeight;
+  } catch (e) {}
+}
+
+async function playRec(withGroup) {
+  const file_name = document.getElementById('recSel').value;
+  if (!file_name) return toast('請先選擇 .record 錄製檔');
+  const ids = roomTargetIds(withGroup);
+  if (!ids.length) return toast('沒有可播放的在線機台');
+  const speed = parseFloat(document.getElementById('recSpeed').value) || 1.0;
+  const loop_mode = document.getElementById('recMode').value || 'count';
+  const loops = parseInt(document.getElementById('recLoops').value, 10) || 1;
+  const r = await guestPost('ldrecord/play', { ids, file_name, loop_mode, loops, speed, strip_chrome_bar: true });
+  if (r && r.ok) {
+    const okCnt = (r.results || []).filter(x => x.ok).length;
+    toast(`📼 已在房內 ${okCnt} 台開播錄製檔！`);
+    loadRoomScripts();
+    loadInfo(true);
+  }
+}
+
+async function stopRec(allRoom) {
+  const ids = allRoom ? (info?.machines || []).map(m => m.idx) : (curIdx !== null ? [curIdx] : []);
+  if (!ids.length) return;
+  const r = await guestPost('ldrecord/stop', { ids });
+  if (r && r.ok) {
+    toast(allRoom ? `⏹ 已停止本小房間全部錄製播放` : `⏹ 已停止 #${String(curIdx).padStart(3,'0')} 錄製`);
+    loadRoomScripts();
+    loadInfo(true);
+  }
+}
+
+/* ====== 🦊 芙芙Link v4.1 WebSocket 主動推流 ＋ 降級備援 ＋ 即時跟手觸控 ====== */
+function drawCanvasFrame(src, sw, sh, gameRatio) {
+  const cv = document.getElementById('liveImg');
+  if (!cv) return;
+  const cropW = Math.max(1, Math.round(sw * gameRatio));
+  if (cv.width !== cropW || cv.height !== sh) {
+    cv.width = cropW;
+    cv.height = sh;
+    cv.style.setProperty('--ar', String(cropW / Math.max(1, sh)));
+  }
+  const ctx = cv.getContext('2d');
+  if (ctx) ctx.drawImage(src, 0, 0, cropW, sh, 0, 0, cropW, sh);
+  renderFramesCount++;
+}
+
+function resetH264Decoder() {
+  if (h264Decoder) {
+    try { h264Decoder.close(); } catch (_) {}
+    h264Decoder = null;
+  }
+  h264ConfiguredW = 0;
+  h264ConfiguredH = 0;
+  h264ConfiguredCodec = '';
+  h264GotKey = false;
+}
+
+// 從 Annex-B 關鍵幀的 SPS NALU (type=7) 動態解析真實 avc1.XXYYZZ（完美適配 Main L4.0 / Baseline / High）
+function parseAvcCodecFromAnnexB(u8) {
+  const len = u8.length;
+  for (let i = 0; i + 6 < len; i++) {
+    if (u8[i] === 0 && u8[i + 1] === 0) {
+      let sc = 0;
+      if (u8[i + 2] === 1) sc = 3;
+      else if (u8[i + 2] === 0 && u8[i + 3] === 1) sc = 4;
+      if (sc > 0) {
+        const hdrPos = i + sc;
+        if (hdrPos + 3 < len && (u8[hdrPos] & 0x1F) === 7) {
+          const hex = (b) => b.toString(16).toUpperCase().padStart(2, '0');
+          return `avc1.${hex(u8[hdrPos + 1])}${hex(u8[hdrPos + 2])}${hex(u8[hdrPos + 3])}`;
+        }
+        i += sc - 1;
+      }
+    }
+  }
+  return 'avc1.4D4028'; // 預設 Main Profile Level 4.0（完全涵蓋 640x1040@60fps）
+}
+
+function handleH264Packet(buf) {
+  if (!buf || buf.byteLength <= 12) return;
+  if (preferCodec !== 'h264') return;
+  if (typeof VideoDecoder !== 'function') {
+    preferCodec = 'jpeg';
+    if (wsOpen) sendWsWatch();
+    return;
+  }
+  const u8 = new Uint8Array(buf);
+  const view = new DataView(buf);
+  const isKey = (u8[2] & 1) !== 0;
+  const w = view.getUint32(4, true);
+  const h = view.getUint32(8, true);
+  if (w < 64 || h < 64) return;
+  const nalu = u8.subarray(12);
+
+  // 尚未初始化時必須先等到帶 SPS+PPS 的 IDR 關鍵幀，才能精準抽出 avc1 codec 並正常啟動硬解
+  const needInit = !h264Decoder || h264Decoder.state === 'closed' || h264ConfiguredW !== w || h264ConfiguredH !== h;
+  if (needInit) {
+    if (!isKey) return;
+    const codecStr = parseAvcCodecFromAnnexB(nalu);
+    resetH264Decoder();
+    try {
+      h264Decoder = new VideoDecoder({
+        output: (frame) => {
+          try {
+            const cv = document.getElementById('liveImg');
+            if (cv) {
+              const fw = frame.displayWidth || w;
+              const fh = frame.displayHeight || h;
+              if (cv.width !== fw || cv.height !== fh) {
+                cv.width = fw;
+                cv.height = fh;
+                cv.style.setProperty('--ar', String(fw / Math.max(1, fh)));
+              }
+              const ctx = cv.getContext('2d');
+              if (ctx) ctx.drawImage(frame, 0, 0, fw, fh);
+              renderFramesCount++;
+              failStreak = 0;
+              hideOverlay();
+              document.getElementById('stDot').className = 'dot';
+            }
+          } finally {
+            frame.close();
+          }
+        },
+        error: () => {
+          // 瀏覽器硬解異常時自動無縫退回 JPEG 主動推流
+          h264ErrorCount++;
+          resetH264Decoder();
+          preferCodec = 'jpeg';
+          activeCodec = 'jpeg';
+          if (wsOpen) sendWsWatch();
+        }
+      });
+      h264Decoder.configure({
+        codec: codecStr,
+        codedWidth: w,
+        codedHeight: h,
+        optimizeForLatency: true,
+        hardwareAcceleration: 'prefer-hardware'
+      });
+      h264ConfiguredW = w;
+      h264ConfiguredH = h;
+      h264ConfiguredCodec = codecStr;
+      h264GotKey = false;
+    } catch (_) {
+      h264ErrorCount++;
+      resetH264Decoder();
+      preferCodec = 'jpeg';
+      activeCodec = 'jpeg';
+      if (wsOpen) sendWsWatch();
+      return;
+    }
+  }
+
+  if (!h264GotKey) {
+    if (!isKey) return;
+    h264GotKey = true;
+  }
+  // 防解碼器積壓延遲：若因擁塞跳過 P 幀，必須重設 h264GotKey 等下一個 IDR，徹底消滅馬賽克花屏！
+  if (h264Decoder.decodeQueueSize > 4 && !isKey) {
+    h264GotKey = false;
+    return;
+  }
+  try {
+    const nowUs = Math.round(performance.now() * 1000);
+    h264ChunkTs = Math.max(h264ChunkTs + 1000, nowUs);
+    h264Decoder.decode(new EncodedVideoChunk({
+      type: isKey ? 'key' : 'delta',
+      timestamp: h264ChunkTs,
+      data: nalu
+    }));
+    activeCodec = 'h264';
+  } catch (_) {
+    h264GotKey = false;
+  }
+}
+
+async function renderBinaryPacket(buf) {
+  if (!buf || buf.byteLength <= 8) return;
+  // 偵測魔數 "H2" (0x48 0x32) → 走 WebCodecs H.264 硬體解碼！
+  const hdr = new Uint8Array(buf, 0, 2);
+  if (hdr[0] === 0x48 && hdr[1] === 0x32) {
+    handleH264Packet(buf);
+    return;
+  }
+  activeCodec = 'jpeg';
+  if (drawingFrame) {
+    // 若上一幀還在解碼，直接覆蓋待畫緩衝（永遠只畫最新幀，0 積壓延遲！）
+    pendingFrameBuf = buf;
+    return;
+  }
+  drawingFrame = true;
+  let cur = buf;
+  try {
+    while (cur) {
+      pendingFrameBuf = null;
+      const view = new DataView(cur);
+      const rawRatio = view.getFloat64(0, true);
+      const gameRatio = (isFinite(rawRatio) && rawRatio > 0.4 && rawRatio <= 1.0) ? rawRatio : 0.88043;
+      const blob = new Blob([cur.slice(8)], { type: 'image/jpeg' });
+      if (typeof createImageBitmap === 'function') {
+        const bmp = await createImageBitmap(blob);
+        drawCanvasFrame(bmp, bmp.width, bmp.height, gameRatio);
+        bmp.close();
+      } else {
+        const url = URL.createObjectURL(blob);
+        await new Promise((res) => {
+          const im = new Image();
+          im.onload = () => { drawCanvasFrame(im, im.naturalWidth, im.naturalHeight, gameRatio); URL.revokeObjectURL(url); res(); };
+          im.onerror = () => { URL.revokeObjectURL(url); res(); };
+          im.src = url;
+        });
+      }
+      failStreak = 0;
+      hideOverlay();
+      document.getElementById('stDot').className = 'dot';
+      cur = pendingFrameBuf;
+    }
+  } finally {
+    drawingFrame = false;
+  }
+}
+
+function updateStreamHud() {
+  const el = document.getElementById('stMs');
+  if (!el) return;
+  if (wsOpen) {
+    const rtt = wsRttMs > 0 ? ` · ${wsRttMs}ms` : '';
+    const ic = activeCodec === 'h264' ? '🎬 H264 ' : '⚡ ';
+    el.textContent = `${ic}${displayFps}fps${rtt}`;
+  }
+}
+
+function closeStreamWs() {
+  wsOpen = false;
+  resetH264Decoder();
+  if (streamWs) {
+    try { streamWs.onopen = streamWs.onmessage = streamWs.onerror = streamWs.onclose = null; streamWs.close(); } catch (_) {}
+    streamWs = null;
+  }
+}
+
+function sendWsJson(obj) {
+  if (streamWs && streamWs.readyState === WebSocket.OPEN) {
+    try { streamWs.send(JSON.stringify(obj)); return true; } catch (_) {}
+  }
+  return false;
+}
+
+function sendWsWatch() {
+  if (!wsOpen || curIdx === null || paused || wallOpen) return;
+  resetH264Decoder();
+  const p = SPEED_PRESETS[speedKey] || SPEED_PRESETS.smooth;
+  sendWsJson({
+    type: 'watch',
+    idx: curIdx,
+    q: p.q,
+    fps: p.fps,
+    every_nth: p.every_nth,
+    hd: p.hd,
+    bitrate: p.bitrate || 1800,
+    codec: preferCodec
+  });
+}
+
+/* ====== ⊞ OSLink 風格多窗同屏縮圖牆（增量更新 0 閃爍 ＋ 僅刷可視區省電省流） ====== */
+function toggleWall(open) {
+  const el = document.getElementById('wallOverlay');
+  if (!el) return;
+  wallOpen = (typeof open === 'boolean') ? open : !wallOpen;
+  el.classList.toggle('open', wallOpen);
+  if (wallOpen) {
+    toggleMenu(false);
+    closeQuickIme();
+    if (wsOpen) sendWsJson({ type: 'pause' });
+    renderWallGrid();
+    refreshWallThumbs();
+    clearInterval(wallTimer);
+    wallTimer = setInterval(() => { if (wallOpen && alive && !paused) refreshWallThumbs(); }, 3000);
+    const grid = document.getElementById('wallGrid');
+    if (grid && !grid._scrollBound) {
+      grid._scrollBound = true;
+      grid.addEventListener('scroll', () => {
+        clearTimeout(wallScrollTimer);
+        wallScrollTimer = setTimeout(() => { if (wallOpen && alive && !paused) refreshWallThumbs(); }, 220);
+      }, { passive: true });
+    }
+  } else {
+    clearInterval(wallTimer);
+    if (wsOpen) sendWsWatch();
+    else startStream();
+  }
+}
+
+function renderWallGrid() {
+  const grid = document.getElementById('wallGrid');
+  if (!grid || !info) return;
+  const list = info.machines || [];
+  const sub = document.getElementById('wallSub');
+  if (sub) sub.textContent = `共 ${list.length} 台（在線 ${list.filter(m => m.running).length} 台）· 點擊任意畫面秒進高清操作`;
+
+  const idsKey = list.map(m => m.idx).join(',') + '|' + (info.can_control && info.can_sync && list.length > 1 ? '1' : '0');
+  const needRebuild = (idsKey !== lastWallIdsKey) || grid.children.length !== list.length;
+
+  if (needRebuild) {
+    lastWallIdsKey = idsKey;
+    grid.innerHTML = '';
+    for (const m of list) {
+      const card = document.createElement('div');
+      card.id = `wcard_${m.idx}`;
+      card.className = 'wall-card';
+      card.innerHTML = `
+        <div class="wall-thumb-wrap">
+          <canvas class="wall-thumb" id="wcv_${m.idx}"></canvas>
+          <div id="woff_${m.idx}" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.65);color:#94a3b8;font-size:12px;">未啟動</div>
+        </div>
+        <div class="wall-foot">
+          <span id="wlbl_${m.idx}" style="font-weight:700;"></span>
+          ${(info.can_control && info.can_sync && list.length > 1)
+            ? `<button class="wall-sync-btn" id="wsync_${m.idx}"></button>`
+            : ''}
+        </div>`;
+      card.onclick = () => {
+        selectMachine(m.idx, true);
+        toggleWall(false);
+      };
+      const sb = card.querySelector(`#wsync_${m.idx}`);
+      if (sb) {
+        sb.onclick = (e) => {
+          e.stopPropagation();
+          if (m.idx === curIdx) {
+            toast(`#${String(m.idx).padStart(3,'0')} 是目前主控台`);
+            return;
+          }
+          if (syncIds.has(m.idx)) syncIds.delete(m.idx);
+          else syncIds.add(m.idx);
+          updateTopLabel();
+          renderRoomSyncGrid();
+          renderWallGrid();
+        };
+      }
+      grid.appendChild(card);
+    }
+  }
+
+  // 原地增量刷新卡片樣式、文字與按鈕狀態（絕不清空 <canvas>，徹底消滅 8 秒全牆閃黑！）
+  for (const m of list) {
+    const isCur = m.idx === curIdx;
+    const isSync = syncIds.has(m.idx);
+    const card = document.getElementById(`wcard_${m.idx}`);
+    if (card) card.className = 'wall-card' + (isCur ? ' active' : '') + (isSync ? ' synced' : '');
+    const offEl = document.getElementById(`woff_${m.idx}`);
+    if (offEl) offEl.style.display = m.running ? 'none' : 'flex';
+    const lbl = document.getElementById(`wlbl_${m.idx}`);
+    if (lbl) {
+      const marks = (m.bot_name ? ' 🤖' : '') + (m.ld_name ? ' 📼' : '');
+      lbl.style.color = isCur ? '#38bdf8' : '#e6edf3';
+      lbl.textContent = `${m.running ? '🟢' : '⚪'} #${String(m.idx).padStart(3,'0')}${marks}`;
+    }
+    const sb = document.getElementById(`wsync_${m.idx}`);
+    if (sb) {
+      sb.className = 'wall-sync-btn' + (isSync ? ' on' : '');
+      sb.textContent = isSync ? '🔗同步中' : '+同步';
+    }
+  }
+}
+
+function drawWallThumbCanvas(cv, src, sw, sh, gr) {
+  const cw = Math.max(1, Math.round(sw * gr));
+  if (cv.width !== cw || cv.height !== sh) {
+    cv.width = cw;
+    cv.height = sh;
+  }
+  const ctx = cv.getContext('2d');
+  if (ctx) ctx.drawImage(src, 0, 0, cw, sh, 0, 0, cw, sh);
+}
+
+async function refreshWallThumbs() {
+  if (!wallOpen || !info || wallRefreshing) return;
+  wallRefreshing = true;
+  let aborted = false;
+  try {
+    const grid = document.getElementById('wallGrid');
+    const gRect = grid ? grid.getBoundingClientRect() : null;
+    const running = (info.machines || []).filter(m => {
+      if (!m.running) return false;
+      if (!gRect) return true;
+      const card = document.getElementById(`wcard_${m.idx}`);
+      if (!card) return true;
+      const r = card.getBoundingClientRect();
+      // 僅拉取目前可視區上下 320px 內的卡片，35 台開牆不塞爆網路與 CPU！
+      return r.bottom >= gRect.top - 320 && r.top <= gRect.bottom + 320;
+    });
+    for (let i = 0; i < running.length; i += 4) {
+      if (!wallOpen || aborted) return;
+      const batch = running.slice(i, i + 4);
+      await Promise.all(batch.map(async (m) => {
+        if (!wallOpen || aborted) return;
+        try {
+          const r = await fetch(`/api/guest/${TOKEN}/shot/${m.idx}?q=45&thumb=1&t=${Date.now()}`, { cache: 'no-store' });
+          if (r.status === 401) {
+            aborted = true;
+            toggleWall(false);
+            info = null;
+            loadInfo(false);
+            return;
+          }
+          if (r.status === 403) {
+            aborted = true;
+            const d = await r.json().catch(() => ({}));
+            handleRevoked(d.error || '小房間連結已被主人收回或過期');
+            return;
+          }
+          if (!r.ok || !wallOpen) return;
+          const ratioHdr = parseFloat(r.headers.get('x-fufu-game-ratio') || '0.88043');
+          const gr = (isFinite(ratioHdr) && ratioHdr > 0.4 && ratioHdr <= 1.0) ? ratioHdr : 0.88043;
+          const blob = await r.blob();
+          const cv = document.getElementById(`wcv_${m.idx}`);
+          if (!cv) return;
+          if (typeof createImageBitmap === 'function') {
+            const bmp = await createImageBitmap(blob);
+            drawWallThumbCanvas(cv, bmp, bmp.width, bmp.height, gr);
+            bmp.close();
+          } else {
+            const url = URL.createObjectURL(blob);
+            await new Promise((res) => {
+              const im = new Image();
+              im.onload = () => { drawWallThumbCanvas(cv, im, im.naturalWidth, im.naturalHeight, gr); URL.revokeObjectURL(url); res(); };
+              im.onerror = () => { URL.revokeObjectURL(url); res(); };
+              im.src = url;
+            });
+          }
+        } catch (_) {}
+      }));
+    }
+  } finally {
+    wallRefreshing = false;
+  }
+}
+
+function startStream() {
+  if (!alive || paused) return;
+  clearTimeout(pullTimer);
+  connectStreamWs();
+}
+
+function connectStreamWs() {
+  if (!alive || paused || !info) return;
+  closeStreamWs();
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${proto}//${location.host}/api/guest/${TOKEN}/ws`;
+  let ws;
+  try {
+    ws = new WebSocket(url);
+  } catch (_) {
+    pullFrame();
+    return;
+  }
+  ws.binaryType = 'arraybuffer';
+  streamWs = ws;
+  ws.onopen = () => {
+    wsOpen = true;
+    wsFailCount = 0;
+    wsLastAliveAt = Date.now();
+    clearTimeout(pullTimer);
+    sendWsWatch();
+    sendWsJson({ type: 'ping', t: Date.now() });
+  };
+  ws.onmessage = (ev) => {
+    wsLastAliveAt = Date.now();
+    if (ev.data instanceof ArrayBuffer) {
+      renderBinaryPacket(ev.data);
+      return;
+    }
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'pong') {
+        wsRttMs = Math.max(1, Date.now() - Number(msg.t || 0));
+        updateStreamHud();
+      } else if (msg.type === 'ime' && msg.active && (!msg.idx || msg.idx === curIdx)) {
+        onGameInputFocused(msg.input_type || 'text', msg.placeholder || '');
+      } else if (msg.type === 'offline') {
+        document.getElementById('stDot').className = 'dot off';
+        showOverlay('⏳', `機台 #${String(msg.idx || curIdx || 0).padStart(3,'0')} 尚未啟動`, '請通知主人啟動此機台，啟動後畫面將自動顯示...');
+      } else if (msg.type === 'unauth') {
+        closeStreamWs();
+        info = null;
+        loadInfo(false);
+      } else if (msg.type === 'revoked') {
+        handleRevoked(msg.error || '小房間連結已被主人收回或過期');
+      }
+    } catch (_) {}
+  };
+  ws.onerror = () => {};
+  ws.onclose = () => {
+    const wasOpen = wsOpen;
+    wsOpen = false;
+    streamWs = null;
+    if (!alive || paused) return;
+    wsFailCount++;
+    if (!wasOpen && wsFailCount >= 2) {
+      // 代理不支援 WS 時自動無縫降級為 HTTP 輪詢
+      pullFrame();
+      wsReconnectTimer = setTimeout(() => { if (alive && !paused) connectStreamWs(); }, 12000);
+    } else {
+      wsReconnectTimer = setTimeout(() => { if (alive && !paused) connectStreamWs(); }, 1500);
+    }
+  };
+}
+
+function triggerFastFrame() {
+  if (!alive || paused) return;
+  if (wsOpen) {
+    // WS 主動推流本身就會立刻推送新幀，不需額外拉圖
+    return;
+  }
+  if (pulling) return;
+  clearTimeout(pullTimer);
+  pullFrame();
+}
+
+async function pullFrame() {
+  if (!alive || paused || curIdx === null || pulling || wsOpen) return;
+  pulling = true;
+  const t0 = performance.now();
+  try {
+    const r = await fetch(`/api/guest/${TOKEN}/shot/${curIdx}?q=${jpegQuality}&t=${Date.now()}`, { cache: 'no-store' });
+    if (r.status === 401) {
+      info = null;
+      loadInfo(false);
+      return;
+    }
+    if (r.status === 403) {
+      const d = await r.json().catch(() => ({}));
+      handleRevoked(d.error || '小房間連結已被主人收回或過期');
+      return;
+    }
+    if (!r.ok) {
+      failStreak++;
+      document.getElementById('stDot').className = 'dot off';
+      if (failStreak >= 2) {
+        showOverlay('⏳', `機台 #${String(curIdx).padStart(3,'0')} 尚未啟動`, '請通知主人啟動此機台，啟動後畫面將自動顯示...');
+      }
+      pullTimer = setTimeout(pullFrame, 2500);
+      return;
+    }
+    const ratioHdr = parseFloat(r.headers.get('x-fufu-game-ratio') || '0.88043');
+    const gameRatio = (isFinite(ratioHdr) && ratioHdr > 0.4 && ratioHdr <= 1.0) ? ratioHdr : 0.88043;
+    const blob = await r.blob();
+    if (typeof createImageBitmap === 'function') {
+      const bmp = await createImageBitmap(blob);
+      drawCanvasFrame(bmp, bmp.width, bmp.height, gameRatio);
+      bmp.close();
+    } else {
+      const url = URL.createObjectURL(blob);
+      await new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { drawCanvasFrame(im, im.naturalWidth, im.naturalHeight, gameRatio); URL.revokeObjectURL(url); res(); };
+        im.onerror = () => { URL.revokeObjectURL(url); res(); };
+        im.src = url;
+      });
+    }
+    failStreak = 0;
+    hideOverlay();
+    document.getElementById('stDot').className = 'dot';
+    document.getElementById('stMs').textContent = `${Math.round(performance.now() - t0)}ms`;
+    pullTimer = setTimeout(pullFrame, frameDelay);
+  } catch (e) {
+    failStreak++;
+    document.getElementById('stDot').className = 'dot off';
+    pullTimer = setTimeout(pullFrame, 1800);
+  } finally {
+    pulling = false;
+  }
+}
+
+function showRipple(cx, cy) {
+  const wrap = document.getElementById('screenWrap');
+  const r = wrap.getBoundingClientRect();
+  const d = document.createElement('div');
+  d.className = 'click-ripple';
+  d.style.left = (cx - r.left) + 'px';
+  d.style.top = (cy - r.top) + 'px';
+  wrap.appendChild(d);
+  setTimeout(() => d.remove(), 380);
+}
+
+(function initScreenTouch() {
+  const img = document.getElementById('liveImg');
+  const ratio = (e) => {
+    const r = img.getBoundingClientRect();
+    return {
+      fx: Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))),
+      fy: Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height))),
+      cx: e.clientX, cy: e.clientY
+    };
+  };
+  const curSyncIds = () => (info && info.can_sync && syncIds.size > 0) ? Array.from(syncIds) : [];
+
+  img.addEventListener('pointerdown', (e) => {
+    if (!info || !info.can_control || curIdx === null) return;
+    e.preventDefault();
+    dragStart = ratio(e);
+    try { img.setPointerCapture(e.pointerId); } catch (_) {}
+    if (wsOpen) {
+      wsDragging = true;
+      lastTouchMoveAt = performance.now();
+      sendWsJson({ type: 'touch', phase: 'start', idx: curIdx, fx: dragStart.fx, fy: dragStart.fy, sync_ids: curSyncIds() });
+    }
+  });
+
+  img.addEventListener('pointermove', (e) => {
+    if (!wsDragging || !dragStart || !info || !info.can_control || curIdx === null) return;
+    const now = performance.now();
+    if (now - lastTouchMoveAt < 30) return;
+    lastTouchMoveAt = now;
+    const pt = ratio(e);
+    sendWsJson({ type: 'touch', phase: 'move', idx: curIdx, fx: pt.fx, fy: pt.fy, sync_ids: curSyncIds() });
+  });
+
+  img.addEventListener('pointerup', (e) => {
+    if (!dragStart || !info || !info.can_control || curIdx === null) return;
+    const end = ratio(e);
+    const dist = Math.hypot(end.cx - dragStart.cx, end.cy - dragStart.cy);
+    showRipple(end.cx, end.cy);
+    const sIds = curSyncIds();
+    if (wsDragging && wsOpen) {
+      wsDragging = false;
+      if (dist >= 6) {
+        sendWsJson({ type: 'touch', phase: 'move', idx: curIdx, fx: end.fx, fy: end.fy, sync_ids: sIds });
+      }
+      sendWsJson({ type: 'touch', phase: 'end', idx: curIdx, fx: end.fx, fy: end.fy, sync_ids: sIds });
+    } else {
+      wsDragging = false;
+      if (dist < 10) {
+        guestPost('tap', { idx: curIdx, fx: end.fx, fy: end.fy, sync_ids: sIds });
+      } else {
+        guestPost('swipe', { idx: curIdx, fx1: dragStart.fx, fy1: dragStart.fy, fx2: end.fx, fy2: end.fy, sync_ids: sIds });
+      }
+    }
+    dragStart = null;
+  });
+
+  img.addEventListener('pointercancel', () => {
+    if (wsDragging && wsOpen && curIdx !== null) {
+      sendWsJson({ type: 'touch', phase: 'end', idx: curIdx, fx: 0.5, fy: 0.5, sync_ids: curSyncIds() });
+    }
+    wsDragging = false;
+    dragStart = null;
+  });
+})();
+
+(function initBall() {
+  const ball = document.getElementById('floatBall');
+  let down = false, moved = false, sx = 0, sy = 0, bx = 0, by = 0;
+  ball.addEventListener('pointerdown', (e) => {
+    down = true; moved = false;
+    sx = e.clientX; sy = e.clientY;
+    const r = ball.getBoundingClientRect();
+    bx = r.left; by = r.top;
+    ball.setPointerCapture(e.pointerId);
+  });
+  ball.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.hypot(dx, dy) > 6) moved = true;
+    if (moved) {
+      ball.style.left = Math.max(4, Math.min(window.innerWidth - 52, bx + dx)) + 'px';
+      ball.style.top = Math.max(4, Math.min(window.innerHeight - 52, by + dy)) + 'px';
+      ball.style.right = 'auto'; ball.style.bottom = 'auto';
+    }
+  });
+  ball.addEventListener('pointerup', () => {
+    down = false;
+    if (!moved) toggleMenu();
+  });
+})();
+
+function sendTextFast(txt) {
+  if (!txt || !info || !info.can_control || curIdx === null) return;
+  if (wsOpen && sendWsJson({ type: 'text', idx: curIdx, text: txt })) return;
+  guestPost('text', { idx: curIdx, text: txt });
+}
+
+function sendKeyFast(k) {
+  if (!info || !info.can_control || curIdx === null) return;
+  if (wsOpen && sendWsJson({ type: 'key', idx: curIdx, key: k })) return;
+  guestPost('key', { idx: curIdx, key: k });
+}
+
+function openQuickIme(inputType, placeholder, tryFocus) {
+  if (!info || !info.can_control) return;
+  const bar = document.getElementById('quickImeBar');
+  const inp = document.getElementById('quickImeInput');
+  const hint = document.getElementById('quickImeHint');
+  const btn = document.getElementById('kbdBtn');
+  if (!bar || !inp) return;
+  inp.type = (inputType === 'password') ? 'password' : 'text';
+  inp.placeholder = placeholder ? `輸入：${placeholder}` : (inputType === 'password' ? '輸入密碼，按「送出」進遊戲框...' : '直接輸入文字，按「送出」進遊戲框...');
+  if (hint) hint.textContent = inputType === 'password' ? '🔒 密碼輸入模式（送出後不留痕跡）' : '💡 電腦直接敲鍵盤就能打字；手機點輸入框即打';
+  bar.classList.add('open');
+  if (btn) btn.classList.add('pulse');
+  if (tryFocus) {
+    // 同步呼叫 focus() 以符合 iOS Safari 使用者手勢規則，確保點擊 ⌨️ 直接彈出手機鍵盤！
+    try { inp.focus(); } catch (_) {}
+  }
+}
+
+function closeQuickIme() {
+  const bar = document.getElementById('quickImeBar');
+  const inp = document.getElementById('quickImeInput');
+  const btn = document.getElementById('kbdBtn');
+  if (bar) bar.classList.remove('open');
+  if (btn) btn.classList.remove('pulse');
+  if (inp) { inp.value = ''; inp.blur(); }
+}
+
+function toggleQuickIme() {
+  const bar = document.getElementById('quickImeBar');
+  if (bar && bar.classList.contains('open')) closeQuickIme();
+  else openQuickIme('text', '', true);
+}
+
+function onGameInputFocused(inputType, placeholder) {
+  const bar = document.getElementById('quickImeBar');
+  const already = bar && bar.classList.contains('open');
+  openQuickIme(inputType, placeholder, true);
+  if (!already) toast('⌨️ 已偵測到輸入框，直接打字即可！');
+}
+
+function sendQuickIme(withEnter) {
+  const inp = document.getElementById('quickImeInput');
+  if (!inp) return;
+  const val = inp.value;
+  if (val) {
+    sendTextFast(val);
+    inp.value = '';
+  }
+  if (withEnter) {
+    setTimeout(() => sendKeyFast('Enter'), val ? 60 : 0);
+  }
+  if (val || withEnter) toast(withEnter ? '↵ 已送出並確認' : '✅ 已送入輸入框');
+}
+
+/* ====== 電腦端零步驟直敲鍵盤＋中文輸入法自動接手＋Ctrl+V 直接貼上 ====== */
+(function initPcKeyboard() {
+  const isTypingField = (el) => {
+    if (!el) return false;
+    const tag = (el.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  };
+  document.addEventListener('keydown', (e) => {
+    if (!alive || !info || !info.can_control || curIdx === null) return;
+    if (wallOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); toggleWall(false); }
+      return;
+    }
+    const fm = document.getElementById('floatMenu');
+    if (fm && fm.classList.contains('open')) {
+      if (e.key === 'Escape') { e.preventDefault(); toggleMenu(false); }
+      return;
+    }
+    const ov = document.getElementById('overlay');
+    if (ov && !ov.classList.contains('hide')) return;
+    if (isTypingField(document.activeElement)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // 中文注音／拼音輸入法開始組字 → 自動彈出並聚焦快捷輸入條，讓 IME 無縫組字！
+    if (e.key === 'Process' || e.isComposing || e.keyCode === 229) {
+      openQuickIme('text', '', true);
+      return;
+    }
+    if (e.key === 'Backspace' || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') {
+      e.preventDefault();
+      sendKeyFast(e.key);
+      return;
+    }
+    if (e.key && e.key.length === 1) {
+      e.preventDefault();
+      sendTextFast(e.key);
+    }
+  });
+  document.addEventListener('paste', (e) => {
+    if (!alive || !info || !info.can_control || curIdx === null) return;
+    if (isTypingField(document.activeElement)) return;
+    const txt = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+    if (txt) {
+      e.preventDefault();
+      sendTextFast(txt);
+      toast('📋 已直接貼上到遊戲輸入框');
+    }
+  });
+})();
+
+async function sendText() {
+  const el = document.getElementById('txtBox');
+  if (!el.value) return;
+  sendTextFast(el.value);
+  el.value = '';
+  toast('已送出文字');
+}
+async function sendKey(k) { sendKeyFast(k); }
+async function doBack() { await guestPost('back', { idx: curIdx }); toast('⬅ 已送出返回'); toggleMenu(false); }
+async function doReload() { await guestPost('reload', { idx: curIdx }); toast('↻ 正在重整畫面'); toggleMenu(false); }
+
+document.addEventListener('visibilitychange', () => {
+  paused = document.hidden;
+  if (!paused && alive) {
+    if (wsOpen) sendWsWatch();
+    else startStream();
+  } else {
+    clearTimeout(pullTimer);
+    if (wsOpen) sendWsJson({ type: 'pause' });
+  }
+});
+
+let loopsStarted = false;
+function startRoomLoops() {
+  if (loopsStarted) return;
+  loopsStarted = true;
+  setInterval(() => { if (alive && !paused && info) loadInfo(true); }, 8000);
+  setInterval(() => {
+    displayFps = renderFramesCount;
+    renderFramesCount = 0;
+    updateStreamHud();
+  }, 1000);
+  wsPingTimer = setInterval(() => {
+    if (!alive || paused || !wsOpen) return;
+    // Wi-Fi 切換 5G 半開 TCP 看門狗：逾 9 秒未收到任何畫面或 pong 強制重連！
+    if (wsLastAliveAt > 0 && Date.now() - wsLastAliveAt > 9000) {
+      closeStreamWs();
+      connectStreamWs();
+      return;
+    }
+    sendWsJson({ type: 'ping', t: Date.now() });
+  }, 2500);
+  logTimer = setInterval(() => {
+    if (alive && !paused && info && curMenuTab === 'bot' && document.getElementById('floatMenu').classList.contains('open')) {
+      pullBotLog();
+    }
+  }, 1500);
+}
+
+(async function boot() {
+  if (!TOKEN) {
+    handleRevoked('網址缺少分享代碼');
+    return;
+  }
+  const ok = await loadInfo(false);
+  if (ok) {
+    startRoomLoops();
+    startStream();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+# Rust build outputs
+/target/
+*.exe
+*.exe.old*
+*.pdb
+
+# Runtime user data & credentials (NEVER commit!)
+fufu_accounts.json
+fufu_remote_pass.txt
+fufu_shares.json
+fufu_tunnel.json
+fufu_config.json
+fufu_settings.json
+fufu_positions.json
+fufu_presets.json
+fufu_record_prefs.json
+fufu_wans.json
+fufu_ai_config.json
+manifest_poc.json
+
+# Browser profiles, GPU pools, caches, recordings & binaries
+/profiles/
+/profiles_chromium/
+/pools/
+/asset_cache/
+/shared_asset_cache/
+/records/
+/recordings/
+/recorded_scripts/
+/shots/
+/bin/
+/migrate_dump/
+/fufu_cdp_inject_test/
+.env
+*.log
+*.tmp
+
+# Local IDE / OS / Cargo overrides
+/.cargo/
+.DS_Store
+Thumbs.db
+
+/release_dist/

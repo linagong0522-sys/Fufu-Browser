@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>🦊 芙芙工具面板</title>
+<style>
+  :root {
+    --bg: #0c111b; --panel: #131b29; --card: #182233; --border: #28364d;
+    --accent: #38bdf8; --green: #22c55e; --purple: #a855f7; --red: #ef4444; --amber: #f59e0b;
+    --text: #e6edf3; --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; }
+  html, body {
+    margin: 0; padding: 0; height: 100vh; background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; overflow: hidden; font-size: 12px;
+  }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .title { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .pill {
+    font-size: 11px; padding: 2px 7px; border-radius: 999px;
+    background: #1e293b; border: 1px solid #334155; color: var(--accent);
+  }
+  .pill.sync-on { background: rgba(34,197,94,.16); border-color: rgba(34,197,94,.45); color: #86efac; }
+  .tabs {
+    display: flex; background: #0f1623; border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .tab {
+    flex: 1; text-align: center; padding: 9px 6px; cursor: pointer; font-size: 12px; font-weight: 700;
+    color: var(--muted); border-bottom: 2px solid transparent; transition: .12s;
+  }
+  .tab:hover { color: #fff; background: #151f30; }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--panel); }
+
+  .pane {
+    flex: 1; display: none; flex-direction: column; gap: 7px; padding: 9px 11px;
+    overflow-y: auto; min-height: 0;
+  }
+  .pane.active { display: flex; }
+
+  .box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .box-title {
+    font-size: 11.5px; font-weight: 700; color: var(--accent);
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+  select, input[type="text"], input[type="number"], textarea {
+    background: #101724; color: var(--text); border: 1px solid #334155; border-radius: 6px;
+    padding: 4px 7px; font-size: 12px; width: 100%;
+  }
+  textarea { resize: vertical; min-height: 52px; }
+  button {
+    background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 6px;
+    padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; transition: .12s;
+  }
+  button:hover { border-color: var(--accent); filter: brightness(1.08); }
+  button.sm { padding: 3px 7px; font-size: 11px; }
+  button.xs { padding: 2px 5px; font-size: 11px; border-radius: 5px; }
+  button.green { background: #15803d; border-color: #16a34a; }
+  button.purple { background: #6d28d9; border-color: #7c3aed; }
+  button.red { background: #991b1b; border-color: #b91c1c; }
+  button.blue { background: #0284c7; border-color: #0ea5e9; }
+  button.amber { background: #b45309; border-color: #d97706; }
+  button.rec-live { background: #dc2626; border-color: #f87171; animation: recPulse 1.1s infinite; }
+  @keyframes recPulse { 0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.55)} 50%{box-shadow:0 0 10px 2px rgba(239,68,68,.85)} }
+
+  .subtabs { display: flex; gap: 4px; background: #0f1623; padding: 3px; border-radius: 7px; border: 1px solid var(--border); flex-shrink: 0; }
+  .subtab {
+    flex: 1; padding: 5px 4px; border: none; border-radius: 5px; background: transparent;
+    color: var(--muted); font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .subtab.on { background: #1d3557; color: #7dd3fc; }
+
+  .rec-list {
+    flex: 1; min-height: 155px; overflow-y: auto; background: #090e16;
+    border: 1px solid var(--border); border-radius: 7px; padding: 4px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .rec-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    padding: 5px 7px; border-radius: 6px; background: #131c2b; border: 1px solid transparent; cursor: pointer; font-size: 12px;
+  }
+  .rec-row:hover { border-color: var(--accent); background: #18253a; }
+  .rec-row.sel { background: #16324f; border-color: var(--accent); color: #e0f2fe; }
+  .rec-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+  .rec-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
+  .rec-meta { color: var(--muted); font-size: 10.5px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .rec-acts { display: flex; gap: 3px; flex-shrink: 0; align-items: center; }
+  .tag { font-size: 9.5px; padding: 0 4px; border-radius: 4px; font-weight: 700; }
+  .tag.fufu { background: rgba(56,189,248,.18); color: #7dd3fc; border: 1px solid rgba(56,189,248,.4); }
+  .tag.ld { background: rgba(148,163,184,.16); color: #cbd5e1; border: 1px solid rgba(148,163,184,.3); }
+  .tag.cfg { background: rgba(34,197,94,.16); color: #86efac; border: 1px solid rgba(34,197,94,.35); }
+
+  .mode-grid { display: flex; flex-direction: column; gap: 5px; }
+  .mode-opt {
+    display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 6px;
+    background: #101724; border: 1px solid #26344b; cursor: pointer; font-size: 11.5px;
+  }
+  .mode-opt.on { border-color: var(--accent); background: #15263d; color: #e0f2fe; }
+  .mode-opt input[type="radio"] { accent-color: var(--accent); margin: 0; }
+  .mode-opt input[type="number"] { width: 58px; padding: 2px 5px; text-align: center; }
+
+  .merge-list {
+    min-height: 110px; max-height: 180px; overflow-y: auto; background: #090e16;
+    border: 1px solid var(--border); border-radius: 7px; padding: 4px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .merge-row {
+    display: flex; align-items: center; gap: 5px; padding: 5px 7px; border-radius: 6px;
+    background: #131c2b; border: 1px solid #25344b; font-size: 11.5px;
+  }
+  .merge-row .mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+  .step-list, .log-box {
+    flex: 1; min-height: 160px; background: #070a10; border: 1px solid var(--border); border-radius: 7px;
+    padding: 8px; font-family: Consolas, "Courier New", monospace; font-size: 11.5px; line-height: 1.45;
+    color: #cbd5e1; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .step-row { padding: 3px 4px; border-bottom: 1px solid #182234; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; font-size: 12px; }
+  .step-row b { color: var(--accent); }
+
+  .param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .param-item label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+
+  .grp-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+  .grp-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px 4px 10px; border-radius: 999px;
+    background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.5); color: #fcd34d;
+    font-size: 12px; cursor: pointer;
+  }
+  .grp-pill:hover { background: rgba(245, 158, 11, 0.28); color: #fff; }
+  .grp-pill .gdel { border: none; background: transparent; color: #fca5a5; padding: 0 3px; font-size: 11px; }
+
+  .sync-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .sync-item {
+    display: flex; align-items: center; gap: 5px; padding: 6px 7px; border-radius: 7px;
+    background: #141d2d; border: 1px solid var(--border); cursor: pointer; font-size: 12px;
+  }
+  .sync-item.on { border-color: var(--green); background: rgba(34,197,94,.16); color: #86efac; }
+
+  .muted { color: var(--muted); font-size: 11px; }
+  .chk { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #cbd5e1; cursor: pointer; white-space: nowrap; }
+  .toast {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+    background: #1e293b; border: 1px solid var(--accent); color: #fff;
+    padding: 7px 14px; border-radius: 999px; font-size: 12px; display: none; z-index: 99;
+    box-shadow: 0 8px 24px rgba(0,0,0,.6); white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="title">
+    <span>🦊 機台 <span id="hdrIdx">#---</span></span>
+    <span class="pill" id="hdrSync">單台模式</span>
+  </div>
+  <div class="row">
+    <button class="sm" onclick="bringGameFront()" title="把對應遊戲小視窗拉到最前面">🪟 找回遊戲窗</button>
+  </div>
+</div>
+
+<div class="tabs">
+  <div class="tab" id="tabRec" onclick="switchTab('rec')">🔴 操作錄製</div>
+  <div class="tab" id="tabScript" onclick="switchTab('script')">🤖 自動化腳本腳本</div>
+  <div class="tab" id="tabSync" onclick="switchTab('sync')">🔗 一控多同步</div>
+</div>
+
+<!-- ====== 分頁 1：🔴 雷電完全體操作錄製（錄製＋合併＋無限/定時循環＋檔案管理）＋ AI 語意 ====== -->
+<section class="pane" id="paneRec">
+  <div class="subtabs">
+    <button class="subtab" id="subLd" onclick="switchRecSub('ld')">📼 操作錄製 (<span id="ldCnt">0</span>)</button>
+    <button class="subtab" id="subMerge" onclick="switchRecSub('merge')">🔗 合併腳本</button>
+    <button class="subtab" id="subAi" onclick="switchRecSub('ai')">✨ AI 語意錄製</button>
+  </div>
+
+  <!-- 1A: 雷電完全體操作錄製 -->
+  <div id="recLdWrap" style="flex:1;display:flex;flex-direction:column;gap:6px;min-height:0;">
+    <!-- 頂部工具列：一鍵錄製新 .record + 合併 + 開資料夾 -->
+    <div class="row">
+      <button class="red" id="btnLiveRec" style="flex:1;" onclick="toggleLiveRec()" title="直接錄製您在遊戲視窗的點擊與滑動，停止即存成標準 .record 腳本！">🔴 開始錄製新腳本</button>
+      <button class="amber sm" onclick="switchRecSub('merge')" title="將多個錄製腳本串接合併為一個新腳本">🔗 合併</button>
+      <button class="sm" onclick="openRecDir('fufu')" title="開啟芙芙自錄腳本資料夾 (.\records)">📂 錄製夾</button>
+      <button class="sm" onclick="openRecDir('ld')" title="開啟外部相容錄製資料夾">📂 外部夾</button>
+    </div>
+
+    <div class="row">
+      <input type="text" id="ldSearch" placeholder="🔍 搜尋錄製腳本（例如：同心協力、信件、恭喜發財）..." oninput="renderLdList()" style="flex:1;" />
+      <button class="sm" onclick="loadLdRecords()" title="重新整理清單">🔄</button>
+    </div>
+
+    <div class="muted" id="ldStatus">已整合 芙芙自錄 (records) ＋ 外部相容錄製夾 (.record)</div>
+    <div class="rec-list" id="ldList"></div>
+
+    <!-- 雷電 1:1 腳本專屬設定面板（每條腳本各自記憶循環模式、間隔與倍速！） -->
+    <div class="box">
+      <div class="box-title">
+        <span id="selCfgTitle">⚙️ 腳本執行設定（每條獨立記憶）</span>
+        <span class="muted" id="selCfgHint"></span>
+      </div>
+      <div class="mode-grid">
+        <label class="mode-opt" id="optCount">
+          <input type="radio" name="ldLoopMode" value="count" checked onchange="onCfgChanged()" />
+          <span>執行</span>
+          <input type="number" id="ldLoops" min="1" max="9999" value="1" oninput="onCfgChanged()" />
+          <span>次後停止</span>
+        </label>
+        <label class="mode-opt" id="optInfinite">
+          <input type="radio" name="ldLoopMode" value="infinite" onchange="onCfgChanged()" />
+          <span>♾️ <b>無限循環</b>（直到手動點擊「停止」）</span>
+        </label>
+        <label class="mode-opt" id="optDuration">
+          <input type="radio" name="ldLoopMode" value="duration" onchange="onCfgChanged()" />
+          <span>⏱️ 循環執行</span>
+          <input type="number" id="ldDurMin" min="1" max="1440" value="30" oninput="onCfgChanged()" />
+          <span>分鐘後自動停止</span>
+        </label>
+      </div>
+
+      <div class="row">
+        <span class="muted">每輪間隔</span>
+        <input type="number" id="ldIntervalSec" min="0" max="3600" value="0" style="width:58px;text-align:center;" oninput="onCfgChanged()" title="每一輪跑完後停幾秒再跑下一輪（0 = 不額外停頓）" />
+        <span class="muted">秒</span>
+        <span class="muted" style="margin-left:4px;">倍速</span>
+        <select id="ldSpeed" style="width:82px;" onchange="onCfgChanged()">
+          <option value="0.5">0.5x 慢</option>
+          <option value="1" selected>1x 原速</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x 加速</option>
+          <option value="3">3x</option>
+          <option value="4">4x 極速</option>
+          <option value="6">6x</option>
+          <option value="8">8x 狂飆</option>
+        </select>
+        <label class="chk" title="播錄製時在遊戲畫面閃出半透明紅圈準星">
+          <input type="checkbox" id="ldShowDot" checked onchange="onCfgChanged()" /> 🎯紅圈
+        </label>
+      </div>
+
+      <details style="font-size:11px;color:var(--muted);">
+        <summary style="cursor:pointer;user-select:none;">🛠️ 進階座標與滑動倍率微調（預設已 1:1 對齊）</summary>
+        <div class="row" style="margin-top:5px;">
+          <label class="chk"><input type="checkbox" id="ldAspectFit" checked /> 等比置中</label>
+          <span>滑動倍率</span>
+          <input type="number" id="ldSwipeScale" step="0.05" min="0.5" max="2.5" value="1.0" style="width:52px;padding:2px 4px;" />
+          <span>頂部%</span>
+          <input type="number" id="ldTopPct" step="0.5" min="0" max="25" value="12.5" style="width:48px;padding:2px 4px;" />
+          <span>X%</span>
+          <input type="number" id="ldOffX" step="0.5" min="-20" max="20" value="0" style="width:42px;padding:2px 4px;" />
+          <span>Y%</span>
+          <input type="number" id="ldOffY" step="0.5" min="-20" max="20" value="0" style="width:42px;padding:2px 4px;" />
+        </div>
+      </details>
+
+      <div class="row">
+        <button class="green" style="flex:1;" onclick="playLd(false, false)">▶ 單台播放</button>
+        <button class="purple" style="flex:1;" onclick="playLd(true, false)">👥 同步台全播</button>
+        <button class="red" onclick="stopLd()">⏹ 停止</button>
+      </div>
+      <div class="row">
+        <button class="blue sm" style="flex:1;" onclick="playLd(false, true)" title="邊播一次邊自動抓取真實按鈕節點，匯入 AI 語意錄製區">✨ 邊播邊轉譯成永不跑位語意腳本</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1B: 🔗 雷電經典合併腳本 -->
+  <div id="recMergeWrap" style="flex:1;display:none;flex-direction:column;gap:7px;min-height:0;">
+    <div class="box">
+      <div class="box-title">
+        <span>1️⃣ 從現有腳本挑選並加入合併佇列（可重複加入）</span>
+      </div>
+      <div class="row">
+        <select id="mergePick" style="flex:1;"></select>
+        <button class="blue sm" onclick="addMergeItem()">➕ 加入</button>
+      </div>
+    </div>
+
+    <div class="box" style="flex:1;min-height:0;">
+      <div class="box-title">
+        <span>2️⃣ 合併順序與每段次數／段間停頓</span>
+        <button class="xs" onclick="clearMergeItems()">清空</button>
+      </div>
+      <div class="merge-list" id="mergeQueue">
+        <div class="muted" style="padding:10px;">尚未加入腳本。請從上方選擇腳本點「➕ 加入」，可調整上下順序與每段執行次數！</div>
+      </div>
+      <div class="row" style="margin-top:4px;">
+        <input type="text" id="mergeOutName" placeholder="輸入合併後的新腳本名稱（例：每日一條龍）" style="flex:1;" />
+        <button class="green" onclick="doMerge()">🔗 立即合併存檔</button>
+      </div>
+      <div class="muted" id="mergeMsg">合併結果會存成標準 .record 至 .\records\，不改動原檔！</div>
+    </div>
+  </div>
+
+  <!-- 1C: ✨ AI 意圖語意錄製 -->
+  <div id="recAiWrap" style="flex:1;display:none;flex-direction:column;gap:7px;min-height:0;">
+    <div class="muted" id="aiStateTag">檢查 AI 狀態中...</div>
+    <div class="row">
+      <button class="red" id="btnRecToggle" style="flex:1;" onclick="toggleAiRec()">🔴 開始語意錄製（去遊戲視窗點操作，即時抓取按鈕名稱）</button>
+    </div>
+    <div class="step-list" id="aiSteps">尚未錄製。按上方「🔴 開始語意錄製」後直接操作對應遊戲視窗，每一步都會即時抓節點出現！</div>
+    <div class="box">
+      <div class="row">
+        <span class="muted">重放次數</span>
+        <input type="number" id="aiLoops" min="1" max="999" value="1" style="width:62px;text-align:center;" />
+        <button class="blue" style="flex:1;" onclick="replayAi()">⚡ 智慧重放（免 AI 秒跑）</button>
+        <button class="red" onclick="stopReplayAi()">⏹ 停重放</button>
+      </div>
+      <input type="text" id="aiName" placeholder="教本名稱（例：每日領獎、活動刷分）" />
+      <textarea id="aiIntent" placeholder="告訴 AI 你的意圖（例：把這流程循環執行，遇到紅包彈窗自動關掉，沒次數就停止）"></textarea>
+      <button class="purple" onclick="generateAi()">✨ 生成正式自動化腳本教本 (.py)</button>
+      <div class="muted" id="aiMsg"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== 分頁 2：🤖 自動化腳本 ＋ AI 教本 ====== -->
+<section class="pane" id="paneScript">
+  <div class="box">
+    <div class="box-title">
+      <span>選擇教本（AI 錄製教本 ＋ 外掛自動化腳本）</span>
+      <button class="sm" onclick="loadScripts()">🔄 重載</button>
+    </div>
+    <select id="scSel" onchange="renderScriptParams()"></select>
+    <div class="muted" id="scDesc"></div>
+    <div class="param-grid" id="scParams"></div>
+    <div class="row">
+      <button class="green" style="flex:1;" onclick="runScript(false, false)">▶ 單台開跑</button>
+      <button class="purple" style="flex:1;" onclick="runScript(true, false)">▶ 同步台全跑</button>
+      <button id="btnScRo" style="display:none;" onclick="runScript(false, true)">👁️ 只讀</button>
+      <button class="red" onclick="stopScript(false)" title="只停止本台自動化腳本">⏹ 停本台</button>
+      <button class="red sm" onclick="stopScript(true)" title="同時停止本台與全部同步從機的自動化腳本">⏹ 停同步</button>
+    </div>
+  </div>
+  <div class="box" style="flex:1;min-height:0;">
+    <div class="box-title">
+      <span id="scLogTitle">即時執行日誌</span>
+      <span id="scState" class="muted">待命中</span>
+    </div>
+    <div class="log-box" id="scLog">選好上方教本點「▶ 單台開跑」，即可在這裡寬敞觀看即時日誌！</div>
+  </div>
+</section>
+
+<!-- ====== 分頁 3：🔗 一控多同步 ＋ ⭐ 自訂同步分組 ====== -->
+<section class="pane" id="paneSync">
+  <div class="box">
+    <div class="box-title">
+      <span style="color:#fcd34d;">⭐ 已儲存同步分組（點一下秒套用，免每次勾選）</span>
+    </div>
+    <div class="grp-wrap" id="syncGroupsBox"></div>
+    <div class="row">
+      <input type="text" id="newGrpName" placeholder="輸入新分組名稱（例：第二組）" style="flex:1;" />
+      <button class="blue sm" onclick="saveCurrentSyncGroup()">💾 存目前同步為分組</button>
+    </div>
+  </div>
+
+  <div class="box" style="flex:1;min-height:0;">
+    <div class="box-title">
+      <span>選擇同步從機（主控 #<span id="syncMasterNum">---</span>）</span>
+      <div class="row">
+        <button class="green sm" onclick="syncAllOnline()">全選在線</button>
+        <button class="sm" onclick="syncClear()">清空</button>
+        <button class="sm" onclick="loadSyncData()">🔄</button>
+      </div>
+    </div>
+    <div class="muted">勾選後直接回去操作主控遊戲視窗，勾選的從機會毫秒級在背景同步跟著點／滑動！</div>
+    <div class="sync-grid" id="syncGrid" style="overflow-y:auto;"></div>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const qs = new URLSearchParams(location.search);
+const myIdx = parseInt(qs.get('idx') || '0', 10);
+const initPanel = qs.get('panel') || 'rec';
+const initSub = qs.get('sub') || 'ld';
+
+document.title = `🦊 #${String(myIdx).padStart(3,'0')} 芙芙工具面板`;
+document.getElementById('hdrIdx').textContent = `#${String(myIdx).padStart(3,'0')}`;
+document.getElementById('syncMasterNum').textContent = String(myIdx).padStart(3,'0');
+document.getElementById('aiName').value = `自訂活動_${String(myIdx).padStart(3,'0')}`;
+
+let curTab = 'rec';
+let recSub = initSub;
+let ldRecords = [];
+let ldPlaying = {};
+let ldSelected = '';
+let isLiveRecording = false;
+let mergeItems = [];
+let isRecording = false;
+let recSteps = [];
+let scriptDefs = [];
+let syncTargets = new Set();
+let syncGroups = [];
+let runningInstances = [];
+
+// 每條 .record 腳本各自記憶專屬設定（同時持久化至後端 fufu_record_prefs.json 與 localStorage，主控台與所有彈窗共享！）
+const CFG_STORE_KEY = '__fufu_ld_per_script_cfg_v1';
+let perScriptCfg = {};
+try { perScriptCfg = JSON.parse(localStorage.getItem(CFG_STORE_KEY) || '{}') || {}; } catch (e) { perScriptCfg = {}; }
+let playBusy = false;
+
+async function syncPrefsFromServer() {
+  try {
+    const r = await api('/api/ldrecord/prefs');
+    if (r && r.ok && r.prefs && typeof r.prefs === 'object') {
+      perScriptCfg = Object.assign({}, perScriptCfg, r.prefs);
+      try { localStorage.setItem(CFG_STORE_KEY, JSON.stringify(perScriptCfg)); } catch (_) {}
+      if (ldSelected) applyCfgToUI(ldSelected);
+      renderLdList();
+    }
+  } catch (e) {}
+}
+
+let _prefSaveTimers = {};
+function persistScriptCfg(fname, cfg) {
+  perScriptCfg[fname] = cfg;
+  try { localStorage.setItem(CFG_STORE_KEY, JSON.stringify(perScriptCfg)); } catch (e) {}
+  clearTimeout(_prefSaveTimers[fname]);
+  _prefSaveTimers[fname] = setTimeout(() => {
+    api('/api/ldrecord/prefs', { file_name: fname, cfg });
+  }, 250);
+}
+
+function getScriptCfg(fname) {
+  const c = perScriptCfg[fname] || {};
+  return {
+    loop_mode: c.loop_mode || 'count',
+    loops: Math.max(1, parseInt(c.loops || 1, 10) || 1),
+    duration_min: Math.max(1, parseInt(c.duration_min || 30, 10) || 30),
+    interval_sec: Math.max(0, parseInt(c.interval_sec || 0, 10) || 0),
+    speed: parseFloat(c.speed || 1) || 1,
+    show_dot: c.show_dot !== undefined ? !!c.show_dot : true
+  };
+}
+
+function cfgBadgeText(fname) {
+  const c = perScriptCfg[fname];
+  if (!c) return '';
+  const parts = [];
+  if (c.loop_mode === 'infinite') parts.push('♾️無限');
+  else if (c.loop_mode === 'duration') parts.push(`⏱️${c.duration_min || 30}分`);
+  else if ((c.loops || 1) > 1) parts.push(`×${c.loops}`);
+  if ((c.interval_sec || 0) > 0) parts.push(`隔${c.interval_sec}s`);
+  if ((c.speed || 1) !== 1) parts.push(`${c.speed}x`);
+  return parts.join(' · ');
+}
+
+function applyCfgToUI(fname) {
+  const c = getScriptCfg(fname);
+  const titleEl = document.getElementById('selCfgTitle');
+  titleEl.textContent = fname
+    ? `⚙️ 「${fname.replace(/\.record$/i, '')}」設定`
+    : '⚙️ 腳本執行設定（每條獨立記憶）';
+  document.querySelectorAll('input[name="ldLoopMode"]').forEach(el => { el.checked = (el.value === c.loop_mode); });
+  document.getElementById('ldLoops').value = c.loops;
+  document.getElementById('ldDurMin').value = c.duration_min;
+  document.getElementById('ldIntervalSec').value = c.interval_sec;
+  document.getElementById('ldSpeed').value = String(c.speed);
+  document.getElementById('ldShowDot').checked = c.show_dot;
+  highlightModeOpts(c.loop_mode);
+}
+
+function highlightModeOpts(mode) {
+  document.getElementById('optCount').classList.toggle('on', mode === 'count');
+  document.getElementById('optInfinite').classList.toggle('on', mode === 'infinite');
+  document.getElementById('optDuration').classList.toggle('on', mode === 'duration');
+}
+
+function readCfgFromUI() {
+  const checked = document.querySelector('input[name="ldLoopMode"]:checked');
+  return {
+    loop_mode: checked ? checked.value : 'count',
+    loops: Math.max(1, Math.min(9999, parseInt(document.getElementById('ldLoops').value, 10) || 1)),
+    duration_min: Math.max(1, Math.min(1440, parseInt(document.getElementById('ldDurMin').value, 10) || 30)),
+    interval_sec: Math.max(0, Math.min(3600, parseInt(document.getElementById('ldIntervalSec').value, 10) || 0)),
+    speed: parseFloat(document.getElementById('ldSpeed').value) || 1.0,
+    show_dot: !!document.getElementById('ldShowDot').checked
+  };
+}
+
+function onCfgChanged() {
+  const c = readCfgFromUI();
+  highlightModeOpts(c.loop_mode);
+  if (ldSelected) {
+    persistScriptCfg(ldSelected, c);
+    renderLdList();
+  }
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => { t.style.display = 'none'; }, 2800);
+}
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function api(url, body) {
+  const opt = { headers: { 'X-Fufu-CSRF': '1' } };
+  if (body) {
+    opt.method = 'POST';
+    opt.headers['Content-Type'] = 'application/json';
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, opt);
+  if (r.status === 401) { location.reload(); return { ok: false, error: '需要驗證' }; }
+  try { return await r.json(); } catch (e) { return { ok: false, error: `HTTP ${r.status}` }; }
+}
+
+function updateSyncHeader() {
+  const el = document.getElementById('hdrSync');
+  if (syncTargets.size > 0) {
+    el.textContent = `🔗 同步 1控${syncTargets.size + 1}`;
+    el.className = 'pill sync-on';
+  } else {
+    el.textContent = '單台模式';
+    el.className = 'pill';
+  }
+}
+
+async function bringGameFront() {
+  if (myIdx > 0) await api('/api/front', { idx: myIdx });
+}
+
+function switchTab(t) {
+  curTab = t;
+  for (const k of ['rec', 'script', 'sync']) {
+    const cap = k[0].toUpperCase() + k.slice(1);
+    document.getElementById('tab' + cap).classList.toggle('active', k === t);
+    document.getElementById('pane' + cap).classList.toggle('active', k === t);
+  }
+  if (t === 'rec') { loadLdRecords(); pullLiveRecState(); pullAiRecState(); }
+  if (t === 'script') { loadScripts(); pullScriptLog(); }
+  if (t === 'sync') { loadSyncData(); }
+}
+
+function switchRecSub(sub) {
+  recSub = sub;
+  document.getElementById('subLd').classList.toggle('on', sub === 'ld');
+  document.getElementById('subMerge').classList.toggle('on', sub === 'merge');
+  document.getElementById('subAi').classList.toggle('on', sub === 'ai');
+  document.getElementById('recLdWrap').style.display = sub === 'ld' ? 'flex' : 'none';
+  document.getElementById('recMergeWrap').style.display = sub === 'merge' ? 'flex' : 'none';
+  document.getElementById('recAiWrap').style.display = sub === 'ai' ? 'flex' : 'none';
+  if (sub === 'merge') populateMergePick();
+}
+
+/* ====== 🔴 原生 .record 直接錄製（跟雷電一樣，點了去操作、停了就存檔！） ====== */
+async function pullLiveRecState() {
+  if (!myIdx) return;
+  const st = await api(`/api/ldrecord/rec/state/${myIdx}`);
+  isLiveRecording = !!st.recording;
+  const btn = document.getElementById('btnLiveRec');
+  if (isLiveRecording) {
+    const sec = Math.floor((st.elapsed_ms || 0) / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    btn.className = 'rec-live';
+    btn.textContent = `⏹ 停止錄製並存檔（已錄 ${st.actions_count || 0} 步 · ${mm}:${ss}）`;
+  } else {
+    btn.className = 'red';
+    btn.textContent = '🔴 開始錄製新腳本';
+  }
+}
+
+async function toggleLiveRec() {
+  if (!myIdx) return toast('無台號');
+  if (!isLiveRecording) {
+    // 同步 × 錄製安全護欄：開始錄製前檢查最新同步狀態，避免邊錄邊點歪全部從機！
+    const stSync = await api(`/api/sync/${myIdx}`);
+    const curT = (stSync.targets || []).filter(id => id !== myIdx);
+    if (curT.length > 0) {
+      if (confirm(`⚠️ 目前本台正開著「1 控 ${curT.length + 1} 同步」！\n直接錄製會同時點歪其餘 ${curT.length} 台從機。\n\n按「確定」自動先暫停同步再開始錄製（推薦）\n按「取消」保留同步繼續錄製`)) {
+        syncTargets.clear();
+        await pushSyncTargets();
+        renderSyncUI();
+      }
+    }
+    await api('/api/ldrecord/rec/start', { idx: myIdx });
+    isLiveRecording = true;
+    await pullLiveRecState();
+    toast('🔴 開始錄製！請直接回遊戲視窗點擊／滑動，錄完再按「⏹ 停止並存檔」');
+  } else {
+    const now = new Date();
+    const defName = `錄製_${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
+    const name = prompt('請輸入這次錄製的腳本名稱（按取消會直接結束但不丟失）:', defName);
+    const r = await api('/api/ldrecord/rec/stop', { idx: myIdx, name: name || defName });
+    isLiveRecording = false;
+    await pullLiveRecState();
+    if (r.ok && r.saved) {
+      ldSelected = r.file_name;
+      toast(`✅ 已存檔「${r.file_name.replace(/\.record$/i,'')}」(${r.actions} 步 · ${(r.duration_ms/1000).toFixed(1)}s)`);
+      await loadLdRecords();
+    } else if (r.ok && !r.saved) {
+      toast('ℹ️ 沒有錄到任何操作，未建立空白腳本');
+    } else {
+      toast('❌ 存檔失敗：' + (r.error || ''));
+    }
+  }
+}
+
+async function openRecDir(which) {
+  const r = await api('/api/ldrecord/open_dir', { which });
+  const dir = (r && r.dir) ? r.dir : '';
+  toast(which === 'ld' ? '📂 已開啟外部相容錄製資料夾' : ('📂 已開啟芙芙錄製資料夾' + (dir ? ' (' + dir + ')' : '')));
+}
+
+/* ====== 📼 操作錄製清單與管理（播放 / 改名 / 複製 / 刪除） ====== */
+async function loadLdRecords() {
+  const d = await api('/api/ldrecords');
+  ldRecords = d.records || [];
+  ldPlaying = d.playing || {};
+  document.getElementById('ldCnt').textContent = String(ldRecords.length);
+  if (ldSelected && !ldRecords.some(r => r.file_name === ldSelected)) ldSelected = '';
+  if (!ldSelected && ldRecords.length) ldSelected = ldRecords[0].file_name;
+  const cur = ldPlaying[String(myIdx)] || ldPlaying[myIdx] || '';
+  document.getElementById('ldStatus').innerHTML = cur
+    ? `<span style="color:#4ade80;font-weight:700;">▶ 正在執行：${escHtml(cur)}</span>`
+    : `共 ${ldRecords.length} 個腳本（🦊 芙芙自錄 ＋ 外部導入，每條獨立記憶循環與倍速）`;
+  applyCfgToUI(ldSelected);
+  renderLdList();
+  if (recSub === 'merge') populateMergePick();
+}
+
+function renderLdList() {
+  const q = (document.getElementById('ldSearch').value || '').trim().toLowerCase();
+  const box = document.getElementById('ldList');
+  const items = ldRecords.filter(r => !q || r.display_name.toLowerCase().includes(q));
+  box.innerHTML = '';
+  if (!items.length) {
+    box.innerHTML = '<div class="muted" style="padding:10px;">找不到符合的 .record 檔案</div>';
+    return;
+  }
+  for (const r of items) {
+    const row = document.createElement('div');
+    row.className = 'rec-row' + (r.file_name === ldSelected ? ' sel' : '');
+    const sec = (r.duration_ms / 1000).toFixed(1);
+    const srcTag = r.source === 'fufu'
+      ? '<span class="tag fufu">🦊自錄</span>'
+      : '<span class="tag ld">外部</span>';
+    const badge = cfgBadgeText(r.file_name);
+    const cfgTag = badge ? `<span class="tag cfg">${escHtml(badge)}</span>` : '';
+
+    row.innerHTML = `
+      <div class="rec-main">
+        <div class="rec-name">${srcTag}<span>${escHtml(r.display_name)}</span></div>
+        <div class="rec-meta"><span>${r.actions_count} 筆 · ${sec}s</span>${cfgTag}</div>
+      </div>
+      <div class="rec-acts">
+        <button class="xs green" data-act="play" title="單台立即播放">▶</button>
+        <button class="xs purple" data-act="sync" title="同步台全播">👥</button>
+        <button class="xs" data-act="rename" title="重新命名">✏️</button>
+        <button class="xs" data-act="dup" title="複製副本至芙芙資料夾">📄</button>
+        <button class="xs red" data-act="del" title="刪除檔案">🗑️</button>
+      </div>
+    `;
+    row.onclick = () => {
+      ldSelected = r.file_name;
+      applyCfgToUI(ldSelected);
+      renderLdList();
+    };
+    row.querySelector('[data-act="play"]').onclick = (e) => {
+      e.stopPropagation();
+      ldSelected = r.file_name;
+      applyCfgToUI(ldSelected);
+      renderLdList();
+      playLd(false, false);
+    };
+    row.querySelector('[data-act="sync"]').onclick = (e) => {
+      e.stopPropagation();
+      ldSelected = r.file_name;
+      applyCfgToUI(ldSelected);
+      renderLdList();
+      playLd(true, false);
+    };
+    row.querySelector('[data-act="rename"]').onclick = async (e) => {
+      e.stopPropagation();
+      const nn = prompt('輸入新的腳本名稱：', r.display_name);
+      if (!nn || nn.trim() === r.display_name) return;
+      const res = await api('/api/ldrecord/rename', { old_name: r.file_name, new_name: nn.trim() });
+      if (res.ok) {
+        if (perScriptCfg[r.file_name]) {
+          const moved = perScriptCfg[r.file_name];
+          delete perScriptCfg[r.file_name];
+          persistScriptCfg(res.file_name, moved);
+        }
+        if (ldSelected === r.file_name) ldSelected = res.file_name;
+        toast(`✏️ 已改名為「${res.file_name.replace(/\.record$/i,'')}」`);
+        loadLdRecords();
+      } else toast('❌ ' + (res.error || '改名失敗'));
+    };
+    row.querySelector('[data-act="dup"]').onclick = async (e) => {
+      e.stopPropagation();
+      const res = await api('/api/ldrecord/duplicate', { file_name: r.file_name });
+      if (res.ok) {
+        ldSelected = res.file_name;
+        toast(`📄 已複製副本「${res.file_name.replace(/\.record$/i,'')}」`);
+        loadLdRecords();
+      } else toast('❌ ' + (res.error || '複製失敗'));
+    };
+    row.querySelector('[data-act="del"]').onclick = async (e) => {
+      e.stopPropagation();
+      const warn = r.source === 'ld' ? '\n⚠️ 注意：這是外部原始目錄裡的檔案，刪除後無法復原！' : '';
+      if (!confirm(`確定要刪除腳本「${r.display_name}」嗎？${warn}`)) return;
+      const res = await api('/api/ldrecord/delete', { file_name: r.file_name });
+      if (res.ok) {
+        toast(`🗑️ 已刪除「${r.display_name}」`);
+        loadLdRecords();
+      } else toast('❌ ' + (res.error || '刪除失敗'));
+    };
+    box.appendChild(row);
+  }
+}
+
+async function playLd(withSync, transcribe) {
+  if (!ldSelected) return toast('請先點選一個 .record 腳本');
+  if (playBusy) return;
+  playBusy = true;
+  try {
+    if (withSync && !transcribe) {
+      const stSync = await api(`/api/sync/${myIdx}`);
+      syncTargets = new Set((stSync.targets || []).filter(id => id !== myIdx));
+      updateSyncHeader();
+    }
+    const ids = (withSync && !transcribe) ? [myIdx, ...Array.from(syncTargets)] : [myIdx];
+    const cfg = readCfgFromUI();
+    persistScriptCfg(ldSelected, cfg);
+
+    const speed = transcribe ? 1.0 : cfg.speed;
+    const loop_mode = transcribe ? 'count' : cfg.loop_mode;
+    const loops = transcribe ? 1 : cfg.loops;
+    const duration_min = cfg.duration_min;
+    const loop_interval_ms = cfg.interval_sec * 1000;
+    const top_bar_pct = (parseFloat(document.getElementById('ldTopPct').value) || 0) / 100.0;
+    const offset_x_pct = (parseFloat(document.getElementById('ldOffX').value) || 0) / 100.0;
+    const offset_y_pct = (parseFloat(document.getElementById('ldOffY').value) || 0) / 100.0;
+    const aspect_fit = !!document.getElementById('ldAspectFit').checked;
+    const show_dot = cfg.show_dot;
+    const swipe_scale = parseFloat(document.getElementById('ldSwipeScale').value) || 1.0;
+
+    localStorage.setItem('__fufu_ld_cal', JSON.stringify({
+      top: document.getElementById('ldTopPct').value,
+      ox: document.getElementById('ldOffX').value,
+      oy: document.getElementById('ldOffY').value,
+      sw: document.getElementById('ldSwipeScale').value,
+      af: aspect_fit
+    }));
+
+    const r = await api('/api/ldrecord/play', {
+      ids, file_name: ldSelected, loop_mode, loops, duration_min, loop_interval_ms,
+      speed, swipe_scale, top_bar_pct, offset_x_pct, offset_y_pct, aspect_fit, show_dot, transcribe: !!transcribe
+    });
+    if (r.ok) {
+      const cleanName = ldSelected.replace(/\.record$/i, '');
+      if (transcribe) {
+        document.getElementById('aiName').value = cleanName;
+        toast(`✨ 開始邊播邊語意轉譯「${cleanName}」！播完自動匯入 AI 語意錄製！`);
+      } else {
+        const mTxt = loop_mode === 'infinite' ? '♾️無限循環'
+          : loop_mode === 'duration' ? `⏱️${duration_min}分鐘`
+          : `${loops}次`;
+        toast(`📼 已在 ${ids.length} 台開播「${cleanName}」(${speed}x · ${mTxt})`);
+      }
+      refreshLdPlayingOnly();
+    }
+  } finally {
+    setTimeout(() => { playBusy = false; }, 350);
+  }
+}
+
+try {
+  const cal = JSON.parse(localStorage.getItem('__fufu_ld_cal') || 'null');
+  if (cal) {
+    if (cal.top !== undefined) document.getElementById('ldTopPct').value = cal.top;
+    if (cal.ox !== undefined) document.getElementById('ldOffX').value = cal.ox;
+    if (cal.oy !== undefined) document.getElementById('ldOffY').value = cal.oy;
+    if (cal.sw !== undefined) document.getElementById('ldSwipeScale').value = cal.sw;
+    if (cal.af !== undefined) document.getElementById('ldAspectFit').checked = !!cal.af;
+  }
+} catch(e) {}
+
+async function stopLd() {
+  const stSync = await api(`/api/sync/${myIdx}`);
+  syncTargets = new Set((stSync.targets || []).filter(id => id !== myIdx));
+  updateSyncHeader();
+  const ids = [myIdx, ...Array.from(syncTargets)];
+  await api('/api/ldrecord/stop', { ids });
+  toast(`⏹ 已停止 ${ids.length} 台的操作錄製播放`);
+  refreshLdPlayingOnly();
+}
+
+/* ====== 🔗 雷電合併腳本 ====== */
+function populateMergePick() {
+  const sel = document.getElementById('mergePick');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  for (const r of ldRecords) {
+    const o = document.createElement('option');
+    o.value = r.file_name;
+    o.textContent = `${r.source === 'fufu' ? '🦊' : 'LD'} ${r.display_name} (${(r.duration_ms/1000).toFixed(1)}s)`;
+    sel.appendChild(o);
+  }
+  if (prev && ldRecords.some(r => r.file_name === prev)) sel.value = prev;
+  renderMergeQueue();
+}
+
+function addMergeItem() {
+  const fname = document.getElementById('mergePick').value;
+  if (!fname) return;
+  mergeItems.push({ file_name: fname, loops: 1, pause_sec: 1 });
+  renderMergeQueue();
+}
+
+function clearMergeItems() {
+  mergeItems = [];
+  renderMergeQueue();
+}
+
+function renderMergeQueue() {
+  const box = document.getElementById('mergeQueue');
+  box.innerHTML = '';
+  if (!mergeItems.length) {
+    box.innerHTML = '<div class="muted" style="padding:10px;">尚未加入腳本。請從上方選擇腳本點「➕ 加入」，可調整順序、每段次數與段間停頓秒數！</div>';
+    return;
+  }
+  mergeItems.forEach((it, i) => {
+    const row = document.createElement('div');
+    row.className = 'merge-row';
+    const clean = it.file_name.replace(/\.record$/i, '');
+    row.innerHTML = `
+      <span class="muted">#${i+1}</span>
+      <span class="mname" title="${escHtml(clean)}">${escHtml(clean)}</span>
+      <span class="muted">×</span>
+      <input type="number" min="1" max="99" value="${it.loops}" style="width:44px;padding:2px 4px;text-align:center;" data-k="loops" title="這段要跑幾次" />
+      <span class="muted">停</span>
+      <input type="number" min="0" max="600" value="${it.pause_sec}" style="width:46px;padding:2px 4px;text-align:center;" data-k="pause" title="跑完這段後停頓幾秒再接下一段" />
+      <span class="muted">s</span>
+      <button class="xs" data-mv="-1" title="上移">↑</button>
+      <button class="xs" data-mv="1" title="下移">↓</button>
+      <button class="xs red" data-rm="1" title="移除">✕</button>
+    `;
+    row.querySelector('[data-k="loops"]').oninput = (e) => { it.loops = Math.max(1, parseInt(e.target.value, 10) || 1); };
+    row.querySelector('[data-k="pause"]').oninput = (e) => { it.pause_sec = Math.max(0, parseInt(e.target.value, 10) || 0); };
+    row.querySelector('[data-mv="-1"]').onclick = () => {
+      if (i > 0) { [mergeItems[i-1], mergeItems[i]] = [mergeItems[i], mergeItems[i-1]]; renderMergeQueue(); }
+    };
+    row.querySelector('[data-mv="1"]').onclick = () => {
+      if (i + 1 < mergeItems.length) { [mergeItems[i+1], mergeItems[i]] = [mergeItems[i], mergeItems[i+1]]; renderMergeQueue(); }
+    };
+    row.querySelector('[data-rm="1"]').onclick = () => { mergeItems.splice(i, 1); renderMergeQueue(); };
+    box.appendChild(row);
+  });
+}
+
+async function doMerge() {
+  if (mergeItems.length < 1) return toast('請先加入要合併的腳本');
+  const inp = document.getElementById('mergeOutName');
+  const outName = inp.value.trim() || `合併_${mergeItems.map(x => x.file_name.replace(/\.record$/i,'')).slice(0,2).join('+')}`;
+  const payload = {
+    out_name: outName,
+    items: mergeItems.map(x => ({
+      file_name: x.file_name,
+      loops: x.loops,
+      pause_after_ms: (x.pause_sec || 0) * 1000
+    }))
+  };
+  const r = await api('/api/ldrecord/merge', payload);
+  const msg = document.getElementById('mergeMsg');
+  if (r.ok) {
+    msg.style.color = '#4ade80';
+    msg.textContent = `✅ 合併完成！「${r.file_name}」(${r.operations} 筆操作 · ${(r.duration_ms/1000).toFixed(1)}s)`;
+    ldSelected = r.file_name;
+    inp.value = '';
+    toast(`🔗 合併成功！「${r.file_name.replace(/\.record$/i,'')}」已加入清單！`);
+    await loadLdRecords();
+    switchRecSub('ld');
+  } else {
+    msg.style.color = '#f87171';
+    msg.textContent = '❌ 合併失敗：' + (r.error || '');
+  }
+}
+
+/* ====== ✨ AI 意圖語意錄製 ====== */
+async function pullAiRecState() {
+  const [st, aiCfg] = await Promise.all([
+    api(`/api/rec/state/${myIdx}`),
+    api('/api/ai/config')
+  ]);
+  isRecording = !!st.recording;
+  recSteps = st.steps || [];
+  document.getElementById('aiStateTag').innerHTML = aiCfg.has_key
+    ? `<span style="color:#4ade80;">✅ 已連 Gemini (${escHtml(aiCfg.model)})</span>`
+    : `<span style="color:#f59e0b;">⚡ 離線三層防彈模式（多開器可填 Gemini Key 啟用 AI 深度生成）</span>`;
+  const btn = document.getElementById('btnRecToggle');
+  btn.textContent = isRecording
+    ? `⏹ 停止語意錄製（目前即時側錄 ${recSteps.length} 步）`
+    : '🔴 開始語意錄製（去遊戲視窗點操作，即時抓取按鈕名稱）';
+  const box = document.getElementById('aiSteps');
+  if (!recSteps.length) {
+    box.innerHTML = '<div class="muted">尚未錄製。按上方「🔴 開始語意錄製」後直接操作遊戲視窗，每點一下都會即時抓 fgui 節點名顯示在這裡！</div>';
+  } else {
+    box.innerHTML = recSteps.map((s, i) => {
+      if (s.kind === 'swipe') return `<div class="step-row"><b>#${i+1}</b> 滑動 (${s.fx1.toFixed(2)},${s.fy1.toFixed(2)})→(${s.fx2.toFixed(2)},${s.fy2.toFixed(2)})</div>`;
+      const tag = s.node_name ? `<b>${escHtml(s.node_name)}</b>` : `座標(${s.fx.toFixed(2)},${s.fy.toFixed(2)})`;
+      const txt = s.node_text ? `「${escHtml(s.node_text)}」` : '';
+      const pop = s.top_popup ? ` <span class="muted">[${escHtml(s.top_popup)}]</span>` : '';
+      return `<div class="step-row">#${i+1} 點 ${tag} ${txt}${pop}</div>`;
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+async function toggleAiRec() {
+  if (isRecording) {
+    await api('/api/rec/stop', { idx: myIdx });
+    toast('⏹ 已停止語意錄製');
+  } else {
+    await api('/api/rec/start', { idx: myIdx });
+    toast('🔴 開始語意錄製！請直接回遊戲視窗操作');
+  }
+  pullAiRecState();
+}
+
+async function replayAi() {
+  const loops = parseInt(document.getElementById('aiLoops').value, 10) || 1;
+  const r = await api('/api/rec/replay', { idx: myIdx, loops });
+  if (r.ok) toast(`⚡ 開始智慧重放 ${r.steps} 步 × ${loops} 輪！`);
+  else toast('❌ ' + (r.error || '重放失敗'));
+}
+
+async function stopReplayAi() {
+  await api('/api/rec/replay/stop', { idx: myIdx });
+  toast('⏹ 已送出停止智慧重放指令');
+}
+
+async function generateAi() {
+  const name = document.getElementById('aiName').value.trim() || `自訂教本_${myIdx}`;
+  const intent = document.getElementById('aiIntent').value.trim();
+  const msg = document.getElementById('aiMsg');
+  msg.style.color = '#38bdf8';
+  msg.textContent = '⏳ 正在分析操作語意並生成防彈 Python 教本...';
+  const r = await api('/api/rec/generate', { idx: myIdx, name, intent, mode: 'auto' });
+  if (r.ok) {
+    msg.style.color = '#4ade80';
+    msg.textContent = `✅ 生成成功 (${r.mode})！已自動上架至「🤖 自動化腳本腳本」最頂部！`;
+    toast('✅ 教本已生成！');
+    loadScripts();
+  } else {
+    msg.style.color = '#f87171';
+    msg.textContent = '❌ ' + (r.error || '生成失敗');
+  }
+}
+
+/* ====== 🤖 自動化腳本腳本 ====== */
+async function loadScripts() {
+  const d = await api('/api/scripts');
+  scriptDefs = d.scripts || [];
+  const sel = document.getElementById('scSel');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  for (const s of scriptDefs) {
+    const o = document.createElement('option');
+    o.value = s.id;
+    o.textContent = s.id >= 10000 ? s.name : `#${s.id + 1} ${s.name}`;
+    sel.appendChild(o);
+  }
+  if (prev && scriptDefs.some(s => String(s.id) === prev)) sel.value = prev;
+  renderScriptParams();
+}
+
+function renderScriptParams() {
+  const sel = document.getElementById('scSel');
+  const def = scriptDefs.find(s => String(s.id) === sel.value);
+  const grid = document.getElementById('scParams');
+  const desc = document.getElementById('scDesc');
+  const btnRo = document.getElementById('btnScRo');
+  grid.innerHTML = '';
+  if (!def) { desc.textContent = ''; btnRo.style.display = 'none'; return; }
+  desc.textContent = def.desc || '';
+  btnRo.style.display = (def.read_args && def.read_args.trim()) ? 'inline-block' : 'none';
+  for (const p of (def.params || [])) {
+    const div = document.createElement('div');
+    div.className = 'param-item';
+    div.innerHTML = `<label>${escHtml(p.label)}</label><input type="text" id="p_${escHtml(p.key)}" value="${escHtml(p.default ?? '')}" />`;
+    grid.appendChild(div);
+  }
+}
+
+async function runScript(withSync, readOnly) {
+  const script_id = Number(document.getElementById('scSel').value);
+  const def = scriptDefs.find(s => s.id === script_id);
+  const params = {};
+  if (def) for (const p of (def.params || [])) {
+    const el = document.getElementById('p_' + p.key);
+    if (el) params[p.key] = el.value;
+  }
+  const ids = withSync ? [myIdx, ...Array.from(syncTargets)] : [myIdx];
+  const r = await api('/api/script/run', { ids, script_id, params, read_only: readOnly });
+  const okCnt = (r.results || []).filter(x => x.ok).length;
+  toast(`🤖 已在 ${okCnt} 台啟動教本！`);
+  pullScriptLog();
+}
+
+async function stopScript(withSync) {
+  let ids = [myIdx];
+  if (withSync) {
+    const stSync = await api(`/api/sync/${myIdx}`);
+    syncTargets = new Set((stSync.targets || []).filter(id => id !== myIdx));
+    updateSyncHeader();
+    ids = [myIdx, ...Array.from(syncTargets)];
+  }
+  await api('/api/script/stop', { ids });
+  toast(withSync ? `⏹ 已停止 ${ids.length} 台同步自動化腳本` : '⏹ 已停止本台自動化腳本');
+  pullScriptLog();
+}
+
+async function pullScriptLog() {
+  const d = await api(`/api/script/log/${myIdx}`);
+  const st = document.getElementById('scState');
+  const box = document.getElementById('scLog');
+  const title = document.getElementById('scLogTitle');
+  if (!d || !d.has_task) return;
+  title.textContent = `即時執行日誌 · ${d.script_name}`;
+  if (d.running) { st.textContent = `● 執行中 (PID ${d.pid || ''})`; st.style.color = '#4ade80'; }
+  else { st.textContent = `已結束 (exit=${d.exit_code})`; st.style.color = '#f59e0b'; }
+  const atBot = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+  box.textContent = (d.lines || []).join('\n');
+  if (atBot) box.scrollTop = box.scrollHeight;
+}
+
+/* ====== 🔗 一控多同步 ＋ ⭐ 自訂同步分組 ====== */
+async function loadSyncData() {
+  const [ov, st] = await Promise.all([
+    api('/api/overview'),
+    api(`/api/sync/${myIdx}`)
+  ]);
+  runningInstances = (ov.instances || []).filter(x => x.running && x.idx !== myIdx);
+  syncGroups = (ov.settings && ov.settings.sync_groups) ? ov.settings.sync_groups : [];
+  syncTargets = new Set((st.targets || []).filter(id => id !== myIdx));
+  updateSyncHeader();
+  renderSyncUI();
+}
+
+async function pushSyncTargets() {
+  const arr = Array.from(syncTargets).sort((a,b) => a - b);
+  await api('/api/sync', { idx: myIdx, targets: arr });
+  updateSyncHeader();
+}
+
+function renderSyncUI() {
+  const gbox = document.getElementById('syncGroupsBox');
+  gbox.innerHTML = '';
+  if (!syncGroups.length) {
+    gbox.innerHTML = '<span class="muted">尚無已存分組</span>';
+  } else {
+    syncGroups.forEach((g, idxG) => {
+      const pill = document.createElement('span');
+      pill.className = 'grp-pill';
+      const lbl = document.createElement('span');
+      lbl.textContent = `⭐ ${g.name} (${g.ids.join(',')})`;
+      lbl.onclick = async () => {
+        const runningSet = new Set(runningInstances.map(x => x.idx));
+        syncTargets.clear();
+        const off = [];
+        for (const id of g.ids) {
+          if (id === myIdx) continue;
+          if (runningSet.has(id)) syncTargets.add(id);
+          else off.push(id);
+        }
+        await pushSyncTargets();
+        renderSyncUI();
+        toast(`⭐ 已套用「${g.name}」同步 ${syncTargets.size} 台${off.length ? `（#${off.join(',#')}未開）` : ''}`);
+      };
+      const del = document.createElement('button');
+      del.className = 'gdel';
+      del.textContent = '✕';
+      del.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`刪除分組「${g.name}」？`)) return;
+        const next = syncGroups.filter((_, k) => k !== idxG);
+        await api('/api/settings', { sync_groups: next });
+        syncGroups = next;
+        renderSyncUI();
+        toast(`已刪除「${g.name}」`);
+      };
+      pill.appendChild(lbl);
+      pill.appendChild(del);
+      gbox.appendChild(pill);
+    });
+  }
+
+  const grid = document.getElementById('syncGrid');
+  grid.innerHTML = '';
+  if (!runningInstances.length) {
+    grid.innerHTML = '<div class="muted" style="grid-column:1/-1;">目前沒有其他運行中的機台。</div>';
+    return;
+  }
+  for (const m of runningInstances) {
+    const on = syncTargets.has(m.idx);
+    const lbl = document.createElement('label');
+    lbl.className = 'sync-item' + (on ? ' on' : '');
+    lbl.innerHTML = `<input type="checkbox" ${on ? 'checked' : ''} /> <span>#${String(m.idx).padStart(3,'0')}</span>`;
+    lbl.querySelector('input').onchange = async (e) => {
+      if (e.target.checked) syncTargets.add(m.idx); else syncTargets.delete(m.idx);
+      await pushSyncTargets();
+      renderSyncUI();
+    };
+    grid.appendChild(lbl);
+  }
+}
+
+async function saveCurrentSyncGroup() {
+  const ids = Array.from(new Set([myIdx, ...Array.from(syncTargets)].filter(x => x > 0))).sort((a,b) => a - b);
+  if (ids.length < 2) return toast('請先至少勾選 1 台從機再存成同步分組');
+  const inp = document.getElementById('newGrpName');
+  const name = inp.value.trim() || `第${syncGroups.length + 1}組`;
+  const next = [...syncGroups];
+  const exist = next.findIndex(g => g.name === name);
+  if (exist >= 0) next[exist] = { name, ids };
+  else next.push({ name, ids });
+  await api('/api/settings', { sync_groups: next });
+  syncGroups = next;
+  inp.value = '';
+  renderSyncUI();
+  toast(`✅ 已儲存分組「${name}」(#${ids.join(',#')})`);
+}
+
+async function syncAllOnline() {
+  for (const m of runningInstances) syncTargets.add(m.idx);
+  await pushSyncTargets();
+  renderSyncUI();
+}
+async function syncClear() {
+  syncTargets.clear();
+  await pushSyncTargets();
+  renderSyncUI();
+}
+
+window.addEventListener('hashchange', () => {
+  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const p = h.get('panel');
+  if (p) switchTab(p);
+});
+
+// 初始化
+switchRecSub(initSub);
+loadSyncData();
+loadScripts();
+loadLdRecords().then(syncPrefsFromServer);
+pullLiveRecState();
+switchTab(initPanel);
+
+async function refreshLdPlayingOnly() {
+  const d = await api('/api/ldrecords');
+  ldPlaying = d.playing || {};
+  const cur = ldPlaying[String(myIdx)] || ldPlaying[myIdx] || '';
+  document.getElementById('ldStatus').innerHTML = cur
+    ? `<span style="color:#4ade80;font-weight:700;">▶ 正在執行：${escHtml(cur)}</span>`
+    : `共 ${ldRecords.length} 個腳本（🦊 芙芙自錄 ＋ 外部導入，每條獨立記憶循環與倍速）`;
+}
+
+setInterval(() => {
+  if (curTab === 'script') pullScriptLog();
+  if (curTab === 'rec' && recSub === 'ai' && isRecording) pullAiRecState();
+  if (curTab === 'rec' && recSub === 'ld') {
+    if (isLiveRecording) pullLiveRecState();
+    // 不論本機或被主控「同步全播」，定時刷新最新播放狀態條！
+    refreshLdPlayingOnly();
+  }
+}, 1500);
+</script>
+</body>
+</html>
