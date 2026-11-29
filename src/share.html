@@ -15,28 +15,40 @@
     font-family: "Segoe UI", "Microsoft JhengHei", -apple-system, sans-serif;
     user-select: none; touch-action: none;
   }
+  body { display: flex; flex-direction: column; }
   .stage {
-    position: relative; width: 100vw; height: 100dvh;
+    position: relative; flex: 1; min-height: 0; width: 100vw; overflow: hidden;
     display: flex; align-items: center; justify-content: center; background: #000;
+    container-type: size;
   }
   .screen-wrap {
     position: relative; display: flex; align-items: center; justify-content: center;
-    max-width: 100vw; max-height: 100dvh;
+    max-width: 100%; max-height: 100%;
   }
   #liveImg {
-    display: block; max-width: 100vw; max-height: 100dvh;
-    width: min(100vw, calc(100dvh * var(--ar, 0.679)));
-    height: min(100dvh, calc(100vw / var(--ar, 0.679)));
+    display: block; max-width: 100%; max-height: 100%;
+    width: min(100cqw, calc(100cqh * var(--ar, 0.679)));
+    height: min(100cqh, calc(100cqw / var(--ar, 0.679)));
     aspect-ratio: var(--ar, 0.679); object-fit: contain;
     background: #05080f; cursor: crosshair; touch-action: none; -webkit-user-drag: none;
   }
+  /* 頂部狀態列改為獨立不重疊佈局（零遮擋遊戲上方按鈕！）且支援一鍵收合 */
   .top-pill {
-    position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-    z-index: 30; display: flex; align-items: center; gap: 6px; padding: 4px 10px; max-width: 96vw;
-    overflow-x: auto; border-radius: 999px; background: rgba(11, 15, 23, 0.78);
-    border: 1px solid rgba(56, 189, 248, 0.35); backdrop-filter: blur(8px);
+    position: relative; flex-shrink: 0; width: 100%;
+    z-index: 30; display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: calc(4px + env(safe-area-inset-top, 0px)) 10px 4px;
+    overflow-x: auto; background: #0b0f17;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.28);
     font-size: 12px; color: #e2e8f0; white-space: nowrap;
   }
+  .top-pill.collapsed { display: none; }
+  #topExpandBtn {
+    display: none; position: fixed; top: max(4px, env(safe-area-inset-top)); right: 8px; z-index: 35;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    background: rgba(11, 15, 23, 0.68); border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #7dd3fc; backdrop-filter: blur(6px); cursor: pointer;
+  }
+  #topExpandBtn.show { display: inline-flex; align-items: center; gap: 3px; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px #22c55e; flex-shrink: 0; }
   .dot.off { background: #f59e0b; box-shadow: none; }
   .dot.err { background: #ef4444; box-shadow: none; }
@@ -210,7 +222,9 @@
   <span id="switchPills" style="display:inline-flex;gap:4px;"></span>
   <span class="pill-sync" id="topSyncBadge" onclick="openMenuTab('sync')">🔗 1控1</span>
   <span id="stMs" style="color:#7dd3fc;font-size:11px;"></span>
+  <button class="pill-btn" onclick="toggleTopBar(true)" title="收起頂部狀態列，全滿版無遮擋" style="padding:1px 7px;">▲</button>
 </div>
+<button id="topExpandBtn" onclick="toggleTopBar(false)" title="展開頂部房間與多窗牆狀態列">▼ 頂條</button>
 
 <div id="wallOverlay">
   <div class="wall-head">
@@ -508,6 +522,15 @@ async function unlockRoom() {
   } catch (e) {
     if (pe) pe.textContent = '連線失敗，請稍後重試';
   }
+}
+
+function toggleTopBar(collapse) {
+  const bar = document.getElementById('topPill');
+  const btn = document.getElementById('topExpandBtn');
+  if (!bar || !btn) return;
+  const hide = (typeof collapse === 'boolean') ? collapse : !bar.classList.contains('collapsed');
+  bar.classList.toggle('collapsed', hide);
+  btn.classList.toggle('show', hide);
 }
 
 function toggleMenu(force) {
