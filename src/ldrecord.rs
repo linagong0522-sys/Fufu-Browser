@@ -88,6 +88,7 @@ struct LiveRecSession {
 struct PlayingEntry {
     label: String,
     cancel: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +109,39 @@ fn now_epoch_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// 播放時間軸會扣掉「暫停中的時間」，所以暫停多久都不會讓復播後暴衝跳步。
+fn virtual_elapsed(play_start: Instant, pause_accum: Duration, paused_since: Option<Instant>) -> Duration {
+    let mut elapsed = play_start.elapsed().saturating_sub(pause_accum);
+    if let Some(since) = paused_since {
+        elapsed = elapsed.saturating_sub(since.elapsed());
+    }
+    elapsed
+}
+
+/// 暫停期間每 50ms 檢查一次取消／續跑；回傳 false 代表被停止。
+async fn wait_while_paused(
+    cancel: &AtomicBool,
+    pause: &AtomicBool,
+    pause_accum: &mut Duration,
+    paused_since: &mut Option<Instant>,
+) -> bool {
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return false;
+        }
+        if !pause.load(Ordering::SeqCst) {
+            if let Some(since) = paused_since.take() {
+                *pause_accum = pause_accum.saturating_add(since.elapsed());
+            }
+            return true;
+        }
+        if paused_since.is_none() {
+            *paused_since = Some(Instant::now());
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
 }
 
 pub struct LdRecordPlayer {
@@ -750,9 +784,50 @@ impl LdRecordPlayer {
         let mut map = self.running.lock().await;
         if let Some(ent) = map.remove(&idx) {
             ent.cancel.store(true, Ordering::SeqCst);
+            ent.paused.store(false, Ordering::SeqCst);
             return true;
         }
         false
+    }
+
+    /// ⏸ 暫停 .record 播放：目前這一下觸控做完後停在原步驟，時間軸一併凍結。
+    pub async fn pause(&self, idx: u16) -> bool {
+        let map = self.running.lock().await;
+        if let Some(ent) = map.get(&idx) {
+            ent.paused.store(true, Ordering::SeqCst);
+            return true;
+        }
+        false
+    }
+
+    /// ▶ 從暫停的步驟與凍結的時間軸繼續播放。
+    pub async fn resume(&self, idx: u16) -> bool {
+        let map = self.running.lock().await;
+        if let Some(ent) = map.get(&idx) {
+            if ent.paused.load(Ordering::SeqCst) {
+                ent.paused.store(false, Ordering::SeqCst);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub async fn is_paused(&self, idx: u16) -> bool {
+        let map = self.running.lock().await;
+        map.get(&idx)
+            .map(|e| e.paused.load(Ordering::SeqCst))
+            .unwrap_or(false)
+    }
+
+    pub async fn is_playing(&self, idx: u16) -> bool {
+        self.running.lock().await.contains_key(&idx)
+    }
+
+    pub async fn paused_map(&self) -> HashMap<u16, bool> {
+        let map = self.running.lock().await;
+        map.iter()
+            .map(|(&k, e)| (k, e.paused.load(Ordering::SeqCst)))
+            .collect()
     }
 
     /// 🛑 全域緊急停止全部正在播放的 `.record`（含無限循環），回傳被停止的台號清單
@@ -803,6 +878,7 @@ impl LdRecordPlayer {
         let count = actions.len();
 
         let cancel = Arc::new(AtomicBool::new(false));
+        let pause = Arc::new(AtomicBool::new(false));
         let clean_title = opts.file_name.trim_end_matches(".record").to_string();
         let speed = opts.speed.clamp(0.5, 8.0);
         let loop_interval_ms = opts.loop_interval_ms.min(3_600_000);
@@ -838,6 +914,7 @@ impl LdRecordPlayer {
                 PlayingEntry {
                     label: tag,
                     cancel: cancel.clone(),
+                    paused: pause.clone(),
                 },
             ) {
                 old.cancel.store(true, Ordering::SeqCst);
@@ -856,15 +933,23 @@ impl LdRecordPlayer {
             let mut prev_t: u64 = 0;
             let play_start = Instant::now();
             let mut round: u32 = 0;
+            let mut pause_accum = Duration::ZERO;
+            let mut paused_since: Option<Instant> = None;
 
             'outer: loop {
+                if !wait_while_paused(&cancel, &pause, &mut pause_accum, &mut paused_since).await {
+                    break 'outer;
+                }
                 if cancel.load(Ordering::SeqCst) {
                     break 'outer;
                 }
                 if mode == "count" && round >= target_loops {
                     break 'outer;
                 }
-                if mode == "duration" && round > 0 && play_start.elapsed() >= duration_limit {
+                if mode == "duration"
+                    && round > 0
+                    && virtual_elapsed(play_start, pause_accum, paused_since) >= duration_limit
+                {
                     break 'outer;
                 }
                 round += 1;
@@ -878,7 +963,7 @@ impl LdRecordPlayer {
                                 "infinite" => format!("{} (♾️ 第{}輪)", clean_title, round),
                                 "duration" => {
                                     let rem_sec = duration_limit
-                                        .saturating_sub(play_start.elapsed())
+                                        .saturating_sub(virtual_elapsed(play_start, pause_accum, paused_since))
                                         .as_secs();
                                     format!(
                                         "{} (⏱️剩{}:{:02} 第{}輪)",
@@ -894,25 +979,37 @@ impl LdRecordPlayer {
                     }
                 }
 
-                // 使用牆鐘絕對時間軸對齊 timing_ms / speed，徹底消除長錄製檔累積延遲漂移！
-                let loop_start = Instant::now();
+                // 使用「扣除暫停時間」的虛擬時間軸對齊 timing_ms / speed，暫停再久也不會暴衝跳步！
+                let loop_start_v = virtual_elapsed(play_start, pause_accum, paused_since);
                 let first_t = actions.first().map(|a| a.timing_ms).unwrap_or(0);
                 for (i, act) in actions.iter().enumerate() {
+                    if !wait_while_paused(&cancel, &pause, &mut pause_accum, &mut paused_since).await {
+                        break 'outer;
+                    }
                     if cancel.load(Ordering::SeqCst) {
                         break 'outer;
                     }
-                    if mode == "duration" && play_start.elapsed() >= duration_limit {
+                    if mode == "duration"
+                        && virtual_elapsed(play_start, pause_accum, paused_since) >= duration_limit
+                    {
                         break 'outer;
                     }
                     let target_ms = (((act.timing_ms.saturating_sub(first_t)) as f64) / speed).round() as u64;
                     loop {
+                        if !wait_while_paused(&cancel, &pause, &mut pause_accum, &mut paused_since).await {
+                            break 'outer;
+                        }
                         if cancel.load(Ordering::SeqCst) {
                             break 'outer;
                         }
-                        if mode == "duration" && play_start.elapsed() >= duration_limit {
+                        if mode == "duration"
+                            && virtual_elapsed(play_start, pause_accum, paused_since) >= duration_limit
+                        {
                             break 'outer;
                         }
-                        let elapsed = loop_start.elapsed().as_millis() as u64;
+                        let elapsed = virtual_elapsed(play_start, pause_accum, paused_since)
+                            .saturating_sub(loop_start_v)
+                            .as_millis() as u64;
                         if elapsed >= target_ms {
                             break;
                         }
@@ -996,23 +1093,38 @@ impl LdRecordPlayer {
                     }
                 }
 
-                // 若還有下一輪，執行每輪間隔停頓（支援隨時秒停）
+                // 若還有下一輪，執行每輪間隔停頓（暫停時一起凍結，支援隨時秒停）
                 let has_next = match mode.as_str() {
                     "infinite" => true,
-                    "duration" => play_start.elapsed() < duration_limit,
+                    "duration" => {
+                        virtual_elapsed(play_start, pause_accum, paused_since) < duration_limit
+                    }
                     _ => round < target_loops,
                 };
                 if has_next {
                     let wait_ms = loop_interval_ms.max(300);
-                    let wait_start = Instant::now();
-                    while wait_start.elapsed().as_millis() < wait_ms as u128 {
+                    let wait_v0 = virtual_elapsed(play_start, pause_accum, paused_since);
+                    while virtual_elapsed(play_start, pause_accum, paused_since)
+                        .saturating_sub(wait_v0)
+                        .as_millis()
+                        < wait_ms as u128
+                    {
+                        if !wait_while_paused(&cancel, &pause, &mut pause_accum, &mut paused_since).await {
+                            break 'outer;
+                        }
                         if cancel.load(Ordering::SeqCst) {
                             break 'outer;
                         }
-                        if mode == "duration" && play_start.elapsed() >= duration_limit {
+                        if mode == "duration"
+                            && virtual_elapsed(play_start, pause_accum, paused_since) >= duration_limit
+                        {
                             break 'outer;
                         }
-                        let rem = (wait_ms as u128).saturating_sub(wait_start.elapsed().as_millis());
+                        let rem = (wait_ms as u128).saturating_sub(
+                            virtual_elapsed(play_start, pause_accum, paused_since)
+                                .saturating_sub(wait_v0)
+                                .as_millis(),
+                        );
                         sleep(Duration::from_millis(rem.min(120) as u64)).await;
                     }
                 }

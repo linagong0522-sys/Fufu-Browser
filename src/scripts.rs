@@ -50,6 +50,8 @@ pub struct RunningScriptSummary {
     pub idx: u16,
     pub script_name: String,
     pub running: bool,
+    pub paused: bool,
+    pub state: String,
     pub exit_code: Option<i32>,
     pub pid: Option<u32>,
     pub lines_count: usize,
@@ -58,6 +60,11 @@ pub struct RunningScriptSummary {
 struct TaskRecord {
     script_name: String,
     running: bool,
+    paused: bool,
+    /// 串行化 pause / resume / stop，避免 suspend 與 resume 逆序執行。
+    op: Arc<Mutex<()>>,
+    /// 暫停當下實際凍結的 pid 清單；續跑只解凍同一批，不用重新推導（避免樹斷鏈／PID 重用）。
+    suspended_pids: Vec<u32>,
     exit_code: Option<i32>,
     pid: Option<u32>,
     logs: VecDeque<String>,
@@ -66,6 +73,8 @@ struct TaskRecord {
 pub struct ScriptRunner {
     pub base_dir: PathBuf,
     tasks: Mutex<HashMap<u16, Arc<Mutex<TaskRecord>>>>,
+    /// 每台一把「啟動鎖」，涵蓋 stop→spawn→insert，避免連點同台雙開 python。
+    starts: Mutex<HashMap<u16, Arc<Mutex<()>>>>,
 }
 
 impl ScriptRunner {
@@ -73,6 +82,7 @@ impl ScriptRunner {
         Self {
             base_dir,
             tasks: Mutex::new(HashMap::new()),
+            starts: Mutex::new(HashMap::new()),
         }
     }
 
@@ -331,19 +341,152 @@ impl ScriptRunner {
             let map = self.tasks.lock().await;
             map.get(&idx).cloned()
         };
-        if let Some(rec) = rec_opt {
-            let pid_opt = {
-                let mut g = rec.lock().await;
-                g.running = false;
-                g.logs.push_back("[芙芙控台] 已發送停止指令".to_string());
-                g.pid.take()
-            };
-            if let Some(pid) = pid_opt {
-                let _ = tokio::task::spawn_blocking(move || winapi::kill_script_process_tree(pid)).await;
-                return true;
-            }
+        let Some(rec) = rec_opt else { return false };
+        let op = { rec.lock().await.op.clone() };
+        let _guard = op.lock().await;
+        let (pid_opt, suspended) = {
+            let mut g = rec.lock().await;
+            g.running = false;
+            g.paused = false;
+            g.logs.push_back("[芙芙控台] 已發送停止指令".to_string());
+            (g.pid.take(), std::mem::take(&mut g.suspended_pids))
+        };
+        if let Some(pid) = pid_opt {
+            let suspended_c = suspended.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let killed = winapi::kill_script_process_tree(pid);
+                // 只有根樹完全殺不到（例如根已死）時，才對暫停清單補刀；
+                // 根樹已成功終止時那些 PID 已釋放，再 terminate 反而可能誤殺被重用的 PID。
+                if killed == 0 && !suspended_c.is_empty() {
+                    let _ = winapi::terminate_pids(&suspended_c);
+                }
+            })
+            .await;
+            return true;
+        }
+        if !suspended.is_empty() {
+            // 根 pid 已被其他路徑取走，但仍有凍結中的子行程：直接收掉。
+            let _ = tokio::task::spawn_blocking(move || winapi::terminate_pids(&suspended)).await;
+            return true;
         }
         false
+    }
+
+    /// ⏸ 凍結腳本行程樹：不結束、不重置，回來按「繼續」就從原本這一行接著跑。
+    pub async fn pause_for_idx(&self, idx: u16) -> bool {
+        let rec_opt = {
+            let map = self.tasks.lock().await;
+            map.get(&idx).cloned()
+        };
+        let Some(rec) = rec_opt else { return false };
+        let op = { rec.lock().await.op.clone() };
+        let _guard = op.lock().await;
+
+        let pid_opt = {
+            let g = rec.lock().await;
+            if !g.running {
+                return false;
+            }
+            if g.paused {
+                return true;
+            }
+            g.pid
+        };
+        let Some(pid) = pid_opt else {
+            let mut g = rec.lock().await;
+            g.logs.push_back("[芙芙控台] ⚠️ 無法暫停：找不到行程 PID".to_string());
+            return false;
+        };
+
+        let pids = tokio::task::spawn_blocking(move || winapi::suspend_script_process_tree(pid))
+            .await
+            .unwrap_or_default();
+        // 根行程一定要凍結成功；只凍到子行程不算成功，否則會留下半執行狀態。
+        if !pids.contains(&pid) {
+            if !pids.is_empty() {
+                let rollback = pids.clone();
+                let _ = tokio::task::spawn_blocking(move || winapi::resume_script_process_tree(&rollback)).await;
+            }
+            let mut g = rec.lock().await;
+            g.logs.push_back("[芙芙控台] ⚠️ 暫停失敗（行程可能已結束或被系統擋下）".to_string());
+            return false;
+        }
+
+        let mut g = rec.lock().await;
+        if !g.running {
+            drop(g);
+            let rollback = pids.clone();
+            let _ = tokio::task::spawn_blocking(move || winapi::resume_script_process_tree(&rollback)).await;
+            return false;
+        }
+        g.paused = true;
+        g.suspended_pids = pids;
+        g.logs.push_back("[芙芙控台] ⏸ 已暫停（行程凍結，狀態保留）".to_string());
+        true
+    }
+
+    /// ▶ 解凍腳本行程樹，從暫停當下的位置繼續執行。
+    pub async fn resume_for_idx(&self, idx: u16) -> bool {
+        let rec_opt = {
+            let map = self.tasks.lock().await;
+            map.get(&idx).cloned()
+        };
+        let Some(rec) = rec_opt else { return false };
+        let op = { rec.lock().await.op.clone() };
+        let _guard = op.lock().await;
+
+        let pids = {
+            let g = rec.lock().await;
+            if !g.running || !g.paused {
+                return false;
+            }
+            if g.suspended_pids.is_empty() {
+                g.pid.map(|p| vec![p]).unwrap_or_default()
+            } else {
+                g.suspended_pids.clone()
+            }
+        };
+        if pids.is_empty() {
+            let mut g = rec.lock().await;
+            g.logs.push_back("[芙芙控台] ⚠️ 繼續失敗：找不到已凍結的行程".to_string());
+            return false;
+        }
+
+        let resumed = tokio::task::spawn_blocking(move || winapi::resume_script_process_tree(&pids))
+            .await
+            .unwrap_or_default();
+        if resumed.is_empty() {
+            let mut g = rec.lock().await;
+            g.logs.push_back("[芙芙控台] ⚠️ 繼續失敗（會不會是被系統擋下？）".to_string());
+            return false;
+        }
+
+        let mut g = rec.lock().await;
+        // 只移除真的解凍成功的 pid；部分失敗時保留 paused，下一次繼續可以重試剩下的。
+        g.suspended_pids.retain(|p| !resumed.contains(p));
+        if g.suspended_pids.is_empty() {
+            g.paused = false;
+            g.logs.push_back("[芙芙控台] ▶ 已繼續執行（從暫停位置接續）".to_string());
+            true
+        } else {
+            let left = g.suspended_pids.len();
+            g.logs.push_back(format!("[芙芙控台] ⚠️ 部分繼續：仍有 {} 個子行程未解凍", left));
+            false
+        }
+    }
+
+    /// 查詢單台腳本狀態 (running, paused, script_name)；供統一暫停／續跑 API 與掛件使用。
+    pub async fn state(&self, idx: u16) -> (bool, bool, String) {
+        let rec_opt = {
+            let map = self.tasks.lock().await;
+            map.get(&idx).cloned()
+        };
+        if let Some(rec) = rec_opt {
+            let g = rec.lock().await;
+            (g.running, g.paused, g.script_name.clone())
+        } else {
+            (false, false, String::new())
+        }
     }
 
     pub async fn stop_all(&self) -> Vec<u16> {
@@ -367,6 +510,15 @@ impl ScriptRunner {
         param_vals: HashMap<String, String>,
         read_only: bool,
     ) -> Result<String, String> {
+        // 同台啟動序列化：兩支請求同時 stop→spawn 時，不會各自看到 pid=None 就雙開。
+        let start_lock = {
+            let mut map = self.starts.lock().await;
+            map.entry(idx)
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        };
+        let _start_guard = start_lock.lock().await;
+
         let defs = self.load_scripts();
         let def = defs
             .into_iter()
@@ -409,6 +561,11 @@ impl ScriptRunner {
             .spawn()
             .map_err(|e| format!("無法啟動教本 {}: {}", def.name, e))?;
         let pid = child.id();
+        // 綁進 kill-on-close Job Object：主程式崩潰／被強制關閉時，OS 會連同凍結中的腳本一起收掉，
+        // 不會留下永遠 suspended 的孤兒 python。
+        if let Some(p) = pid {
+            winapi::assign_pid_to_kill_job(p);
+        }
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
 
@@ -423,6 +580,9 @@ impl ScriptRunner {
         let rec = Arc::new(Mutex::new(TaskRecord {
             script_name: def.name.clone(),
             running: true,
+            paused: false,
+            op: Arc::new(Mutex::new(())),
+            suspended_pids: Vec::new(),
             exit_code: None,
             pid,
             logs: init_logs,
@@ -468,6 +628,7 @@ impl ScriptRunner {
             let code = status.ok().and_then(|s| s.code());
             let mut g = r_wait.lock().await;
             g.running = false;
+            g.paused = false;
             g.exit_code = code;
             g.pid = None;
             g.logs.push_back(format!("[芙芙控台] 教本已結束 (exit={:?})", code));
@@ -477,14 +638,26 @@ impl ScriptRunner {
     }
 
     pub async fn summaries(&self) -> Vec<RunningScriptSummary> {
-        let map = self.tasks.lock().await;
+        // 先複製清單再放掉全域 map 鎖，避免持鎖跨 await 逐台取 record。
+        let recs: Vec<(u16, Arc<Mutex<TaskRecord>>)> = {
+            let map = self.tasks.lock().await;
+            map.iter().map(|(&k, v)| (k, v.clone())).collect()
+        };
         let mut out = Vec::new();
-        for (&idx, rec) in map.iter() {
+        for (idx, rec) in recs {
             let g = rec.lock().await;
             out.push(RunningScriptSummary {
                 idx,
                 script_name: g.script_name.clone(),
                 running: g.running,
+                paused: g.paused,
+                state: if !g.running {
+                    "stopped".to_string()
+                } else if g.paused {
+                    "paused".to_string()
+                } else {
+                    "running".to_string()
+                },
                 exit_code: g.exit_code,
                 pid: g.pid,
                 lines_count: g.logs.len(),
@@ -519,6 +692,8 @@ impl ScriptRunner {
                 "has_task": true,
                 "script_name": g.script_name,
                 "running": g.running,
+                "paused": g.paused,
+                "state": if !g.running { "stopped" } else if g.paused { "paused" } else { "running" },
                 "exit_code": g.exit_code,
                 "pid": g.pid,
                 "lines": lines

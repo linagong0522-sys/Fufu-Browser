@@ -259,6 +259,7 @@
       <div class="row">
         <button class="green" style="flex:1;" onclick="playLd(false, false)">▶ 單台播放</button>
         <button class="purple" style="flex:1;" onclick="playLd(true, false)">👥 同步台全播</button>
+        <button class="amber" id="btnLdPause" onclick="toggleLdPause()" title="暫停播放，時間軸一起凍結；再按一次從原步驟接續">⏸ 暫停</button>
         <button class="red" onclick="stopLd()">⏹ 停止</button>
       </div>
       <div class="row">
@@ -331,6 +332,7 @@
       <button class="green" style="flex:1;" onclick="runScript(false, false)">▶ 單台開跑</button>
       <button class="purple" style="flex:1;" onclick="runScript(true, false)">▶ 同步台全跑</button>
       <button id="btnScRo" style="display:none;" onclick="runScript(false, true)">👁️ 只讀</button>
+      <button class="amber" id="btnScriptPause" onclick="toggleScriptPause(false)" title="暫停腳本，行程凍結不結束；再按一次從原步驟接續">⏸ 暫停</button>
       <button class="red" onclick="stopScript(false)" title="只停止本台自動化腳本">⏹ 停本台</button>
       <button class="red sm" onclick="stopScript(true)" title="同時停止本台與全部同步從機的自動化腳本">⏹ 停同步</button>
     </div>
@@ -388,6 +390,7 @@ let curTab = 'rec';
 let recSub = initSub;
 let ldRecords = [];
 let ldPlaying = {};
+let ldPaused = false;
 let ldSelected = '';
 let isLiveRecording = false;
 let mergeItems = [];
@@ -798,6 +801,38 @@ async function stopLd() {
   refreshLdPlayingOnly();
 }
 
+async function toggleLdPause() {
+  const ids = [myIdx, ...Array.from(syncTargets)];
+  const r = await api('/api/automation/toggle_pause', { ids, engine: 'record' });
+  const rows = r.results || [];
+  if (!rows.some(x => x.any_running)) {
+    toast('目前沒有播放中的錄製檔');
+    refreshLdPlayingOnly();
+    return;
+  }
+  const resumed = rows.some(x => x.was_paused);
+  toast(resumed
+    ? `▶ 已繼續 ${ids.length} 台的播放（從暫停步驟接續）`
+    : `⏸ 已暫停 ${ids.length} 台的播放（時間軸已凍結）`);
+  refreshLdPlayingOnly();
+}
+
+async function toggleScriptPause(withSync) {
+  const ids = withSync ? [myIdx, ...Array.from(syncTargets)] : [myIdx];
+  const r = await api('/api/automation/toggle_pause', { ids, engine: 'script' });
+  const rows = r.results || [];
+  if (!rows.some(x => x.any_running)) {
+    toast('目前沒有執行中的腳本');
+    pullScriptLog();
+    return;
+  }
+  const resumed = rows.some(x => x.was_paused);
+  toast(resumed
+    ? `▶ 已繼續 ${ids.length} 台的腳本（從暫停位置接續）`
+    : `⏸ 已暫停 ${ids.length} 台的腳本（行程已凍結，不會結束）`);
+  pullScriptLog();
+}
+
 /* ====== 🔗 雷電合併腳本 ====== */
 function populateMergePick() {
   const sel = document.getElementById('mergePick');
@@ -1030,8 +1065,20 @@ async function pullScriptLog() {
   const title = document.getElementById('scLogTitle');
   if (!d || !d.has_task) return;
   title.textContent = `即時執行日誌 · ${d.script_name}`;
-  if (d.running) { st.textContent = `● 執行中 (PID ${d.pid || ''})`; st.style.color = '#4ade80'; }
-  else { st.textContent = `已結束 (exit=${d.exit_code})`; st.style.color = '#f59e0b'; }
+  const pbtn = document.getElementById('btnScriptPause');
+  if (d.running && d.paused) {
+    st.textContent = '⏸ 已暫停（按「▶ 繼續」從原步驟接續）';
+    st.style.color = '#fbbf24';
+    if (pbtn) pbtn.textContent = '▶ 繼續';
+  } else if (d.running) {
+    st.textContent = `● 執行中 (PID ${d.pid || ''})`;
+    st.style.color = '#4ade80';
+    if (pbtn) pbtn.textContent = '⏸ 暫停';
+  } else {
+    st.textContent = `已結束 (exit=${d.exit_code})`;
+    st.style.color = '#f59e0b';
+    if (pbtn) pbtn.textContent = '⏸ 暫停';
+  }
   const atBot = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
   box.textContent = (d.lines || []).join('\n');
   if (atBot) box.scrollTop = box.scrollHeight;
@@ -1162,9 +1209,12 @@ switchTab(initPanel);
 async function refreshLdPlayingOnly() {
   const d = await api('/api/ldrecords');
   ldPlaying = d.playing || {};
+  ldPaused = !!(d.paused && (d.paused[String(myIdx)] ?? d.paused[myIdx]));
+  const pbtn = document.getElementById('btnLdPause');
+  if (pbtn) pbtn.textContent = ldPaused ? '▶ 繼續' : '⏸ 暫停';
   const cur = ldPlaying[String(myIdx)] || ldPlaying[myIdx] || '';
   document.getElementById('ldStatus').innerHTML = cur
-    ? `<span style="color:#4ade80;font-weight:700;">▶ 正在執行：${escHtml(cur)}</span>`
+    ? `<span style="color:${ldPaused ? '#fbbf24' : '#4ade80'};font-weight:700;">${ldPaused ? '⏸ 已暫停' : '▶ 正在執行'}：${escHtml(cur)}</span>`
     : `共 ${ldRecords.length} 個腳本（🦊 芙芙自錄 ＋ 外部導入，每條獨立記憶循環與倍速）`;
 }
 

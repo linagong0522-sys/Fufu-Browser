@@ -844,7 +844,9 @@ async fn run_worker_loop(
                             let idx = cfg.idx;
                             tokio::spawn(async move {
                                 let bot_running = scripts_c.is_running(idx).await;
+                                let (_, bot_paused, _) = scripts_c.state(idx).await;
                                 let ld_playing = ldrec_c.status_map().await.contains_key(&idx);
+                                let ld_paused = ldrec_c.is_paused(idx).await;
                                 let live_st = ldrec_c.live_rec_state(idx).await;
                                 let rec_st = rec_c.state(idx).await;
                                 let ai_recording = rec_st.get("recording").and_then(Value::as_bool).unwrap_or(false);
@@ -859,6 +861,8 @@ async fn run_worker_loop(
                                 };
                                 let data = json!({
                                     "bot_running": bot_running || ld_playing,
+                                    "bot_paused": bot_paused,
+                                    "ld_paused": ld_paused,
                                     "rec_recording": live_st.recording || ai_recording,
                                     "rec_count": if live_st.recording { live_st.actions_count } else { ai_count },
                                     "sync_count": sync_count,

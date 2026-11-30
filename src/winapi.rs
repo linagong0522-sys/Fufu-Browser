@@ -908,6 +908,205 @@ pub fn kill_script_process_tree(root_pid: u32) -> usize {
     )
 }
 
+// ====== 腳本暫停／續跑（凍結整棵腳本進程樹，保留 Python 記憶體狀態） ======
+const PROCESS_SUSPEND_RESUME: u32 = 0x0800;
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn NtSuspendProcess(process_handle: *mut core::ffi::c_void) -> i32;
+    fn NtResumeProcess(process_handle: *mut core::ffi::c_void) -> i32;
+}
+
+/// 收集腳本根行程與其全部子孫行程（僅限 python/powershell/cmd，杜絕 PID 重用誤凍結其他程式）。
+fn script_process_tree(root_pid: u32) -> Option<Vec<u32>> {
+    if root_pid == 0 {
+        return None;
+    }
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut root_exe_ok = false;
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if !snap.is_null() && snap as isize != -1 {
+            let mut pe: PROCESSENTRY32W = std::mem::zeroed();
+            pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut pe) != 0 {
+                loop {
+                    if pe.th32ProcessID == root_pid {
+                        let nul = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+                        let exe = String::from_utf16_lossy(&pe.szExeFile[..nul]).to_ascii_lowercase();
+                        root_exe_ok = matches!(
+                            exe.as_str(),
+                            "python.exe" | "pythonw.exe" | "py.exe" | "powershell.exe" | "pwsh.exe" | "cmd.exe"
+                        );
+                    }
+                    children
+                        .entry(pe.th32ParentProcessID)
+                        .or_default()
+                        .push(pe.th32ProcessID);
+                    if Process32NextW(snap, &mut pe) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+        }
+    }
+    if !root_exe_ok {
+        return None;
+    }
+
+    let mut order = Vec::new();
+    let mut stack = vec![root_pid];
+    let mut visited = HashSet::new();
+    while let Some(p) = stack.pop() {
+        if !visited.insert(p) {
+            continue;
+        }
+        order.push(p);
+        if let Some(ch) = children.get(&p) {
+            for &c in ch {
+                stack.push(c);
+            }
+        }
+    }
+    Some(order)
+}
+
+/// 凍結腳本進程樹（含子行程）；回傳實際凍結成功的 pid 清單（根行程一定排在前面）。
+pub fn suspend_script_process_tree(root_pid: u32) -> Vec<u32> {
+    let Some(tree) = script_process_tree(root_pid) else {
+        return Vec::new();
+    };
+    let mut suspended = Vec::new();
+    for pid in tree {
+        let ok = unsafe {
+            let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
+            if h.is_null() {
+                false
+            } else {
+                let status = NtSuspendProcess(h);
+                CloseHandle(h);
+                status >= 0
+            }
+        };
+        if ok {
+            suspended.push(pid);
+        } else if pid == root_pid {
+            // 根行程凍結失敗就不要留下半套子行程。
+            if !suspended.is_empty() {
+                let _ = resume_script_process_tree(&suspended);
+            }
+            return Vec::new();
+        }
+    }
+    // 第二輪：根行程已凍結後，重新掃描補抓「快照後、根被 suspend 前」才生成的子行程。
+    for _ in 0..2 {
+        let Some(tree) = script_process_tree(root_pid) else { break };
+        let mut added = false;
+        for pid in tree {
+            if suspended.contains(&pid) {
+                continue;
+            }
+            let ok = unsafe {
+                let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
+                if h.is_null() {
+                    false
+                } else {
+                    let status = NtSuspendProcess(h);
+                    CloseHandle(h);
+                    status >= 0
+                }
+            };
+            if ok {
+                suspended.push(pid);
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    suspended
+}
+
+/// 解凍「暫停當下」實際凍結的同一批 pid；回傳成功續跑的 pid 清單。
+pub fn resume_script_process_tree(pids: &[u32]) -> Vec<u32> {
+    let mut resumed = Vec::new();
+    for &pid in pids {
+        unsafe {
+            let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
+            if !h.is_null() {
+                if NtResumeProcess(h) >= 0 {
+                    resumed.push(pid);
+                }
+                CloseHandle(h);
+            }
+        }
+    }
+    resumed
+}
+
+/// 強制終止指定 pid（用於收掉暫停期間與根行程失去連結的孤兒子行程）。
+/// 先以 ToolHelp 快照驗證目標執行檔名屬於腳本白名單，防止 PID 重用誤殺其他程式。
+pub fn terminate_pids(pids: &[u32]) -> usize {
+    if pids.is_empty() {
+        return 0;
+    }
+    let want: HashSet<u32> = pids.iter().copied().filter(|&p| p != 0).collect();
+    if want.is_empty() {
+        return 0;
+    }
+    let mut allowed: Vec<u32> = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if !snap.is_null() && snap as isize != -1 {
+            let mut pe: PROCESSENTRY32W = std::mem::zeroed();
+            pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut pe) != 0 {
+                loop {
+                    if want.contains(&pe.th32ProcessID) {
+                        let nul = pe
+                            .szExeFile
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(pe.szExeFile.len());
+                        let exe = String::from_utf16_lossy(&pe.szExeFile[..nul])
+                            .to_ascii_lowercase();
+                        if matches!(
+                            exe.as_str(),
+                            "python.exe"
+                                | "pythonw.exe"
+                                | "py.exe"
+                                | "powershell.exe"
+                                | "pwsh.exe"
+                                | "cmd.exe"
+                        ) {
+                            allowed.push(pe.th32ProcessID);
+                        }
+                    }
+                    if Process32NextW(snap, &mut pe) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+        }
+    }
+    let mut count = 0usize;
+    for pid in allowed {
+        unsafe {
+            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if !h.is_null() {
+                if TerminateProcess(h, 1) != 0 {
+                    count += 1;
+                }
+                CloseHandle(h);
+            }
+        }
+    }
+    count
+}
+
 #[allow(dead_code)]
 pub fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(Some(0)).collect()

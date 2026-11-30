@@ -122,6 +122,8 @@ struct AppState {
     sync_map: Arc<RwLock<HashMap<u16, Vec<u16>>>>,
     recent_viewed: Arc<RwLock<HashMap<u16, Instant>>>,
     batch_cancel: Arc<RwLock<Arc<AtomicBool>>>,
+    /// 批次佇列暫停旗標：暫停所選時，還沒開跑的台也不會被佇列偷偷補上。
+    batch_pause: Arc<AtomicBool>,
     accounts_lock: Arc<AsyncMutex<()>>,
     pool_launch_locks: Arc<AsyncMutex<HashMap<u16, Arc<AsyncMutex<()>>>>>,
     login_fails: Arc<AsyncMutex<HashMap<IpAddr, (u32, Instant)>>>,
@@ -143,6 +145,14 @@ struct AppState {
 #[derive(Deserialize)]
 struct IdsReq {
     ids: Vec<u16>,
+}
+
+#[derive(Deserialize)]
+struct AutomationToggleReq {
+    ids: Vec<u16>,
+    /// `"script"` / `"record"`；省略代表兩種引擎都處理（手機主控台的合一按鈕）。
+    #[serde(default)]
+    engine: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -265,6 +275,12 @@ struct BatchScriptReq {
 }
 
 #[derive(Deserialize)]
+struct BatchPauseReq {
+    #[serde(default)]
+    paused: bool,
+}
+
+#[derive(Deserialize)]
 struct TapReq {
     targets: Vec<u16>,
     fx: f64,
@@ -364,6 +380,83 @@ async fn api_script_stop(State(st): State<Arc<AppState>>, Json(req): Json<IdsReq
 
 async fn api_script_log(State(st): State<Arc<AppState>>, Path(idx): Path<u16>) -> Json<Value> {
     Json(st.scripts.get_log(idx).await)
+}
+
+// ⏸ 統一暫停／續跑：不管目前跑的是 Python 教本還是 .record 錄製，一鍵凍結／接續。
+async fn api_automation_pause(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<IdsReq>,
+) -> Json<Value> {
+    let mut results = Vec::new();
+    for idx in req.ids {
+        let script = st.scripts.pause_for_idx(idx).await;
+        let record = st.ldrec.pause(idx).await;
+        if script || record {
+            let cdp = st.cdp.clone();
+            tokio::spawn(async move {
+                sleep(Duration::from_millis(60)).await;
+                cdp.release_stuck_touch(19200 + idx).await;
+            });
+        }
+        results.push(json!({"idx": idx, "script": script, "record": record}));
+    }
+    Json(json!({"ok": true, "results": results}))
+}
+
+async fn api_automation_resume(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<IdsReq>,
+) -> Json<Value> {
+    let mut results = Vec::new();
+    for idx in req.ids {
+        let script = st.scripts.resume_for_idx(idx).await;
+        let record = st.ldrec.resume(idx).await;
+        results.push(json!({"idx": idx, "script": script, "record": record}));
+    }
+    Json(json!({"ok": true, "results": results}))
+}
+
+async fn api_automation_toggle_pause(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<AutomationToggleReq>,
+) -> Json<Value> {
+    let scope_script = req.engine.as_deref() != Some("record");
+    let scope_record = req.engine.as_deref() != Some("script");
+    let mut results = Vec::new();
+    for idx in req.ids {
+        let (s_running, s_paused, s_name) = st.scripts.state(idx).await;
+        let r_playing = st.ldrec.is_playing(idx).await;
+        let r_paused = st.ldrec.is_paused(idx).await;
+        let any_running = (scope_script && s_running) || (scope_record && r_playing);
+        let any_paused = (scope_script && s_paused) || (scope_record && r_paused);
+        // 只對「該引擎目前的方向」動作：已暫停的續跑、還在跑的暫停。
+        // 絕不能因為另一個引擎已暫停，就把正在跑的引擎反向續跑。
+        let script = if scope_script && s_running {
+            if s_paused { st.scripts.resume_for_idx(idx).await } else { st.scripts.pause_for_idx(idx).await }
+        } else { false };
+        let record = if scope_record && r_playing {
+            if r_paused { st.ldrec.resume(idx).await } else { st.ldrec.pause(idx).await }
+        } else { false };
+        let did_pause = (scope_script && s_running && !s_paused && script)
+            || (scope_record && r_playing && !r_paused && record);
+        if did_pause {
+            let cdp = st.cdp.clone();
+            tokio::spawn(async move {
+                sleep(Duration::from_millis(60)).await;
+                cdp.release_stuck_touch(19200 + idx).await;
+            });
+        }
+        results.push(json!({
+            "idx": idx,
+            "script": script,
+            "record": record,
+            "any_running": any_running,
+            "was_paused": any_paused,
+            "did_pause": did_pause,
+            "script_name": s_name
+        }));
+    }
+    Json(json!({"ok": true, "results": results}))
 }
 
 #[derive(Deserialize)]
@@ -809,6 +902,7 @@ async fn api_overview(State(st): State<Arc<AppState>>) -> Json<Value> {
     let cache_stats = st.asset_cache.stats();
     let worker_count = st.workers.active_count().await;
     let ld_playing = st.ldrec.status_map().await;
+    let ld_paused = st.ldrec.paused_map().await;
     let live_recording = st.ldrec.live_recording_ids().await;
     let sync_map_snap = st.sync_map.read().await.clone();
     Json(json!({
@@ -823,6 +917,7 @@ async fn api_overview(State(st): State<Arc<AppState>>) -> Json<Value> {
         "cache_stats": cache_stats,
         "worker_count": worker_count,
         "ld_playing": ld_playing,
+        "ld_paused": ld_paused,
         "live_recording": live_recording,
         "sync_map": sync_map_snap
     }))
@@ -1007,6 +1102,7 @@ async fn api_cache_clear(State(st): State<Arc<AppState>>) -> Json<Value> {
 
 /// 🛑 全域緊急停止（一鍵停全體自動化腳本＋批次排隊＋全部 .record 無限循環＋全部原生錄製＋清空全體同步＋自動解鎖卡死手指！）
 async fn api_panic_stop(State(st): State<Arc<AppState>>) -> Json<Value> {
+    st.batch_pause.store(false, Ordering::SeqCst);
     {
         let cancel = st.batch_cancel.read().await.clone();
         cancel.store(true, Ordering::SeqCst);
@@ -1531,7 +1627,8 @@ async fn api_windows_group_taskbar(State(st): State<Arc<AppState>>) -> Json<Valu
 async fn api_ldrecords_list(State(st): State<Arc<AppState>>) -> Json<Value> {
     let records = LdRecordPlayer::list_records();
     let playing = st.ldrec.status_map().await;
-    Json(json!({"records": records, "playing": playing}))
+    let paused = st.ldrec.paused_map().await;
+    Json(json!({"records": records, "playing": playing, "paused": paused}))
 }
 
 async fn api_ldrecord_play(
@@ -1716,6 +1813,7 @@ async fn api_script_batch(
     let max_conc = req.max_concurrent.unwrap_or(def_conc).clamp(1, 35);
     let sem = Arc::new(Semaphore::new(max_conc));
     let total = req.ids.len();
+    st.batch_pause.store(false, Ordering::SeqCst);
 
     // 建立全新取消旗標並先取消前一次未完成的排隊
     let cancel = Arc::new(AtomicBool::new(false));
@@ -1727,18 +1825,34 @@ async fn api_script_batch(
 
     let st_bg = st.clone();
     tokio::spawn(async move {
-        for idx in req.ids {
+        'queue: for idx in req.ids {
             if cancel.load(Ordering::SeqCst) {
                 break;
             }
-            let permit = match sem.clone().acquire_owned().await {
-                Ok(p) => p,
-                Err(_) => break,
+            // 批次被暫停時，連「還沒開跑」的台也要停住，不能讓佇列偷偷補上。
+            let permit = loop {
+                if cancel.load(Ordering::SeqCst) {
+                    break 'queue;
+                }
+                if st_bg.batch_pause.load(Ordering::SeqCst) {
+                    sleep(Duration::from_millis(400)).await;
+                    continue;
+                }
+                let p = match sem.clone().acquire_owned().await {
+                    Ok(p) => p,
+                    Err(_) => break 'queue,
+                };
+                if cancel.load(Ordering::SeqCst) {
+                    drop(p);
+                    break 'queue;
+                }
+                if st_bg.batch_pause.load(Ordering::SeqCst) {
+                    // 等許可證時剛好被按暫停：先還回去，繼續等續跑。
+                    drop(p);
+                    continue;
+                }
+                break p;
             };
-            if cancel.load(Ordering::SeqCst) {
-                drop(permit);
-                break;
-            }
             let st_one = st_bg.clone();
             let sid = req.script_id;
             let params = req.params.clone();
@@ -1751,11 +1865,13 @@ async fn api_script_batch(
                         break;
                     }
                     let log = st_one.scripts.get_log(idx).await;
-                    if !log
+                    let still_running = log
                         .get("running")
                         .and_then(|v| v.as_bool())
-                        .unwrap_or(false)
-                    {
+                        .unwrap_or(false);
+                    let paused = log.get("paused").and_then(|v| v.as_bool()).unwrap_or(false);
+                    // 暫停的台不再佔用批次併發名額，否則後面排隊的 30 台會被一顆暫停鈕永久卡住。
+                    if !still_running || paused {
                         break;
                     }
                 }
@@ -1768,7 +1884,16 @@ async fn api_script_batch(
     Json(json!({"ok": true, "queued": total, "max_concurrent": max_conc}))
 }
 
+async fn api_script_batch_pause(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<BatchPauseReq>,
+) -> Json<Value> {
+    st.batch_pause.store(req.paused, Ordering::SeqCst);
+    Json(json!({"ok": true, "paused": req.paused}))
+}
+
 async fn api_script_stop_all(State(st): State<Arc<AppState>>) -> Json<Value> {
+    st.batch_pause.store(false, Ordering::SeqCst);
     // 1. 先立即設取消旗標，防止批次排隊補發下一台！
     {
         let cancel = st.batch_cancel.read().await.clone();
@@ -2243,20 +2368,22 @@ async fn api_guest_info(
     };
     let script_summaries = st.scripts.summaries().await;
     let ld_map = st.ldrec.status_map().await;
+    let ld_paused_map = st.ldrec.paused_map().await;
     for &id in &link.allowed_ids {
         let running = BrowserManager::is_cdp_alive_async(19200 + id).await;
-        let bot_name = script_summaries
-            .iter()
-            .find(|t| t.idx == id && t.running)
-            .map(|t| t.script_name.clone())
-            .unwrap_or_default();
+        let task = script_summaries.iter().find(|t| t.idx == id && t.running);
+        let bot_name = task.map(|t| t.script_name.clone()).unwrap_or_default();
+        let bot_paused = task.map(|t| t.paused).unwrap_or(false);
         let ld_name = ld_map.get(&id).cloned().unwrap_or_default();
+        let ld_paused = ld_paused_map.get(&id).copied().unwrap_or(false);
         machines.push(json!({
             "idx": id,
             "note": cfg_notes.get(&id).cloned().unwrap_or_default(),
             "running": running,
             "bot_name": bot_name,
-            "ld_name": ld_name
+            "bot_paused": bot_paused,
+            "ld_name": ld_name,
+            "ld_paused": ld_paused
         }));
     }
     Json(json!({
@@ -2509,6 +2636,9 @@ async fn handle_guest_ws(
     let mut auth_tick = tokio::time::interval(Duration::from_secs(3));
     let mut status_tick = tokio::time::interval(Duration::from_millis(900));
     let mut last_offline_sent: Option<u16> = None;
+    // 串流自癒：H.264 擷取暫時失敗降級 JPEG 後，自動以退避方式重試 H.264（免重開頁面）
+    let mut h264_retry_at: Option<Instant> = None;
+    let mut h264_retry_backoff = Duration::from_secs(12);
 
     loop {
         tokio::select! {
@@ -2585,6 +2715,8 @@ async fn handle_guest_ws(
                                 {
                                     h264_need_key = true;
                                     h264_sub = Some(hs);
+                                    h264_retry_at = None;
+                                    h264_retry_backoff = Duration::from_secs(12);
                                     let _ = ws_send_timed(&mut ws_tx, WsMsg::Text(json!({"type": "watching", "idx": idx, "fps": fps, "codec": "h264"}).to_string())).await;
                                     continue;
                                 }
@@ -2594,6 +2726,10 @@ async fn handle_guest_ws(
                                 .subscribe(idx, q, nth, fps, hd, st.cdp.clone(), st.mgr.clone(), other_for_sc.clone())
                                 .await;
                             sub = Some(s);
+                            if want_h264 {
+                                h264_retry_at = Some(Instant::now() + h264_retry_backoff);
+                                h264_retry_backoff = (h264_retry_backoff * 2).min(Duration::from_secs(60));
+                            }
                             let _ = ws_send_timed(&mut ws_tx, WsMsg::Text(json!({"type": "watching", "idx": idx, "fps": fps, "codec": "jpeg"}).to_string())).await;
                         }
                     }
@@ -2640,15 +2776,57 @@ async fn handle_guest_ws(
                                 .subscribe(idx, q, nth, fps, hd, st.cdp.clone(), st.mgr.clone(), other_for_sc.clone())
                                 .await;
                             sub = Some(s);
+                            if last_watch_params.6 {
+                                h264_retry_at = Some(Instant::now() + h264_retry_backoff);
+                                h264_retry_backoff = (h264_retry_backoff * 2).min(Duration::from_secs(60));
+                            }
                             let _ = ws_send_timed(&mut ws_tx, WsMsg::Text(json!({"type": "watching", "idx": idx, "fps": fps, "codec": "jpeg"}).to_string())).await;
                         }
                     }
-                } else if let Some(ref s) = sub {
-                    if !s.online.load(Ordering::Relaxed) && last_offline_sent != Some(s.idx) {
-                        last_offline_sent = Some(s.idx);
-                        let msg = json!({"type": "offline", "idx": s.idx}).to_string();
+                } else if let Some(sub_idx) = sub.as_ref().map(|s| s.idx) {
+                    if !sub.as_ref().map(|s| s.online.load(Ordering::Relaxed)).unwrap_or(false)
+                        && last_offline_sent != Some(sub_idx)
+                    {
+                        last_offline_sent = Some(sub_idx);
+                        let msg = json!({"type": "offline", "idx": sub_idx}).to_string();
                         if !ws_send_timed(&mut ws_tx, WsMsg::Text(msg)).await {
                             break;
+                        }
+                    }
+                    // 自癒重試：JPEG 備援穩定後，退避重試 H.264，成功就無縫切回高清硬解。
+                    let retry_due = h264_retry_at.map(|t| Instant::now() >= t).unwrap_or(false);
+                    if retry_due && last_watch_params.6 && st.h264.is_available() {
+                        let (idx, _, fps, _, hd, br, _) = last_watch_params;
+                        if idx > 0 && BrowserManager::is_cdp_alive_async(19200 + idx).await {
+                            let auth_ok = match st.shares.validate(&token, Some(idx), false).await {
+                                Ok(link) => ShareManager::is_cookie_authorized(&link, cookie_hdr.as_deref()),
+                                Err(_) => false,
+                            };
+                            if !auth_ok {
+                                let _ = ws_send_timed(&mut ws_tx, WsMsg::Text(json!({"type": "unauth"}).to_string())).await;
+                                break;
+                            }
+                            match st
+                                .h264
+                                .subscribe(idx, fps, br, hd, st.cdp.clone(), st.mgr.clone(), other_for_h264.clone())
+                                .await
+                            {
+                                Ok(hs) => {
+                                    drop(sub.take());
+                                    h264_sub = Some(hs);
+                                    h264_need_key = true;
+                                    h264_retry_at = None;
+                                    // 不在訂閱成功時歸零退避：老闆鍵／隱藏視窗會秒 fallback，
+                                    // 歸零會變成每 12 秒重建一次 ffmpeg。等使用者主動 watch 再歸零。
+                                    let _ = ws_send_timed(&mut ws_tx, WsMsg::Text(json!({"type": "watching", "idx": idx, "fps": fps, "codec": "h264"}).to_string())).await;
+                                }
+                                Err(_) => {
+                                    h264_retry_at = Some(Instant::now() + h264_retry_backoff);
+                                    h264_retry_backoff = (h264_retry_backoff * 2).min(Duration::from_secs(60));
+                                }
+                            }
+                        } else {
+                            h264_retry_at = Some(Instant::now() + Duration::from_secs(30));
                         }
                     }
                 }
@@ -2697,6 +2875,8 @@ async fn handle_guest_ws(
                                 last_watch_params.0 = 0;
                                 last_seq = 0;
                                 last_offline_sent = None;
+                                h264_retry_at = None;
+                                h264_retry_backoff = Duration::from_secs(12);
                             }
                             "watch" => {
                                 let idx = v.get("idx").and_then(|x| x.as_u64()).unwrap_or(0) as u16;
@@ -2731,8 +2911,13 @@ async fn handle_guest_ws(
                                 }
                                 let want_codec = v.get("codec").and_then(|x| x.as_str()).unwrap_or("jpeg");
                                 let want_h264 = want_codec == "h264";
+                                let is_heal = v.get("heal").and_then(|x| x.as_u64()).unwrap_or(0) == 1;
                                 last_watch_params = (idx, q, fps, nth, hd, bitrate, want_h264);
                                 last_watch_at = Instant::now();
+                                if !is_heal {
+                                    h264_retry_at = None;
+                                    h264_retry_backoff = Duration::from_secs(12);
+                                }
 
                                 // 先釋放舊訂閱再建立新訂閱
                                 drop(h264_sub.take());
@@ -2758,10 +2943,17 @@ async fn handle_guest_ws(
                                                 }
                                             }
                                             h264_sub = Some(hs);
+                                            if !is_heal {
+                                                h264_retry_backoff = Duration::from_secs(12);
+                                            }
                                             let _ = ws_send_timed(&mut ws_tx, WsMsg::Text(json!({"type": "watching", "idx": idx, "fps": fps, "codec": "h264"}).to_string())).await;
                                             continue;
                                         }
-                                        Err(_) => {}
+                                        Err(_) => {
+                                            // 第一次就訂閱失敗（NVENC 滿／ffmpeg 暫時失敗）也要排退避重試，不能永遠卡 JPEG。
+                                            h264_retry_at = Some(Instant::now() + h264_retry_backoff);
+                                            h264_retry_backoff = (h264_retry_backoff * 2).min(Duration::from_secs(60));
+                                        }
                                     }
                                 }
 
@@ -3198,12 +3390,20 @@ async fn api_guest_scripts_list(
         .into_iter()
         .filter(|(k, _)| link.allowed_ids.contains(k))
         .collect();
+    let ld_paused: HashMap<u16, bool> = st
+        .ldrec
+        .paused_map()
+        .await
+        .into_iter()
+        .filter(|(k, _)| link.allowed_ids.contains(k))
+        .collect();
     Json(json!({
         "ok": true,
         "scripts": scripts,
         "tasks": tasks,
         "records": records,
-        "ld_playing": ld_playing
+        "ld_playing": ld_playing,
+        "ld_paused": ld_paused
     }))
     .into_response()
 }
@@ -3276,6 +3476,161 @@ async fn api_guest_script_stop(
         });
     }
     Json(json!({"ok": true})).into_response()
+}
+
+fn sanitize_guest_ids(raw: &[u16]) -> Result<Vec<u16>, &'static str> {
+    if raw.len() > 128 {
+        return Err("單次請求台數過多");
+    }
+    let mut seen = std::collections::HashSet::with_capacity(raw.len());
+    let mut out = Vec::with_capacity(raw.len().min(64));
+    for &id in raw {
+        if seen.insert(id) {
+            if out.len() >= 64 {
+                return Err("單次請求台數超過上限 (64)");
+            }
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+async fn api_guest_automation_pause(
+    State(st): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Path(token): Path<String>,
+    Json(req): Json<IdsReq>,
+) -> Response {
+    let ids = match sanitize_guest_ids(&req.ids) {
+        Ok(v) => v,
+        Err(msg) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": msg}))).into_response();
+        }
+    };
+    let link = match st
+        .shares
+        .validate_multi(&token, &ids, true, true, false)
+        .await
+    {
+        Ok(l) => l,
+        Err(msg) => {
+            return (StatusCode::FORBIDDEN, Json(json!({"ok": false, "error": msg}))).into_response();
+        }
+    };
+    if !ShareManager::is_cookie_authorized(&link, cookie_hdr_str(&headers)) {
+        return unauth_room_resp();
+    }
+    let mut results = Vec::new();
+    for idx in ids {
+        let script = st.scripts.pause_for_idx(idx).await;
+        let record = st.ldrec.pause(idx).await;
+        if script || record {
+            let cdp = st.cdp.clone();
+            tokio::spawn(async move {
+                sleep(Duration::from_millis(60)).await;
+                cdp.release_stuck_touch(19200 + idx).await;
+            });
+        }
+        results.push(json!({"idx": idx, "script": script, "record": record}));
+    }
+    Json(json!({"ok": true, "results": results})).into_response()
+}
+
+async fn api_guest_automation_resume(
+    State(st): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Path(token): Path<String>,
+    Json(req): Json<IdsReq>,
+) -> Response {
+    let ids = match sanitize_guest_ids(&req.ids) {
+        Ok(v) => v,
+        Err(msg) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": msg}))).into_response();
+        }
+    };
+    let link = match st
+        .shares
+        .validate_multi(&token, &ids, true, true, false)
+        .await
+    {
+        Ok(l) => l,
+        Err(msg) => {
+            return (StatusCode::FORBIDDEN, Json(json!({"ok": false, "error": msg}))).into_response();
+        }
+    };
+    if !ShareManager::is_cookie_authorized(&link, cookie_hdr_str(&headers)) {
+        return unauth_room_resp();
+    }
+    let mut results = Vec::new();
+    for idx in ids {
+        results.push(json!({
+            "idx": idx,
+            "script": st.scripts.resume_for_idx(idx).await,
+            "record": st.ldrec.resume(idx).await
+        }));
+    }
+    Json(json!({"ok": true, "results": results})).into_response()
+}
+
+async fn api_guest_automation_toggle_pause(
+    State(st): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    Path(token): Path<String>,
+    Json(req): Json<AutomationToggleReq>,
+) -> Response {
+    let ids = match sanitize_guest_ids(&req.ids) {
+        Ok(v) => v,
+        Err(msg) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": msg}))).into_response();
+        }
+    };
+    let link = match st
+        .shares
+        .validate_multi(&token, &ids, true, true, false)
+        .await
+    {
+        Ok(l) => l,
+        Err(msg) => {
+            return (StatusCode::FORBIDDEN, Json(json!({"ok": false, "error": msg}))).into_response();
+        }
+    };
+    if !ShareManager::is_cookie_authorized(&link, cookie_hdr_str(&headers)) {
+        return unauth_room_resp();
+    }
+    let scope_script = req.engine.as_deref() != Some("record");
+    let scope_record = req.engine.as_deref() != Some("script");
+    let mut results = Vec::new();
+    for idx in ids {
+        let (s_running, s_paused, _) = st.scripts.state(idx).await;
+        let r_playing = st.ldrec.is_playing(idx).await;
+        let r_paused = st.ldrec.is_paused(idx).await;
+        let any_running = (scope_script && s_running) || (scope_record && r_playing);
+        let any_paused = (scope_script && s_paused) || (scope_record && r_paused);
+        let script = if scope_script && s_running {
+            if s_paused { st.scripts.resume_for_idx(idx).await } else { st.scripts.pause_for_idx(idx).await }
+        } else { false };
+        let record = if scope_record && r_playing {
+            if r_paused { st.ldrec.resume(idx).await } else { st.ldrec.pause(idx).await }
+        } else { false };
+        let did_pause = (scope_script && s_running && !s_paused && script)
+            || (scope_record && r_playing && !r_paused && record);
+        if did_pause {
+            let cdp = st.cdp.clone();
+            tokio::spawn(async move {
+                sleep(Duration::from_millis(60)).await;
+                cdp.release_stuck_touch(19200 + idx).await;
+            });
+        }
+        results.push(json!({
+            "idx": idx,
+            "script": script,
+            "record": record,
+            "any_running": any_running,
+            "was_paused": any_paused,
+            "did_pause": did_pause
+        }));
+    }
+    Json(json!({"ok": true, "results": results})).into_response()
 }
 
 async fn api_guest_script_log(
@@ -3916,6 +4271,7 @@ async fn main() {
         sync_map,
         recent_viewed: Arc::new(RwLock::new(HashMap::new())),
         batch_cancel: Arc::new(RwLock::new(Arc::new(AtomicBool::new(false)))),
+        batch_pause: Arc::new(AtomicBool::new(false)),
         accounts_lock: Arc::new(AsyncMutex::new(())),
         pool_launch_locks: Arc::new(AsyncMutex::new(HashMap::new())),
         login_fails: Arc::new(AsyncMutex::new(HashMap::new())),
@@ -4194,6 +4550,9 @@ async fn main() {
         .route("/api/guest/:token/script/run", post(api_guest_script_run))
         .route("/api/guest/:token/script/stop", post(api_guest_script_stop))
         .route("/api/guest/:token/script/log/:idx", get(api_guest_script_log))
+        .route("/api/guest/:token/automation/pause", post(api_guest_automation_pause))
+        .route("/api/guest/:token/automation/resume", post(api_guest_automation_resume))
+        .route("/api/guest/:token/automation/toggle_pause", post(api_guest_automation_toggle_pause))
         .route("/api/guest/:token/ldrecord/play", post(api_guest_ldrecord_play))
         .route("/api/guest/:token/ldrecord/stop", post(api_guest_ldrecord_stop))
         .route("/api/shares", get(api_shares_list))
@@ -4254,9 +4613,13 @@ async fn main() {
         .route("/api/scripts", get(api_scripts_list))
         .route("/api/script/run", post(api_script_run))
         .route("/api/script/batch", post(api_script_batch))
+        .route("/api/script/batch_pause", post(api_script_batch_pause))
         .route("/api/script/stop", post(api_script_stop))
         .route("/api/script/stop_all", post(api_script_stop_all))
         .route("/api/script/log/:idx", get(api_script_log))
+        .route("/api/automation/pause", post(api_automation_pause))
+        .route("/api/automation/resume", post(api_automation_resume))
+        .route("/api/automation/toggle_pause", post(api_automation_toggle_pause))
         .route("/api/ldrecords", get(api_ldrecords_list))
         .route("/api/ldrecord/play", post(api_ldrecord_play))
         .route("/api/ldrecord/stop", post(api_ldrecord_stop))

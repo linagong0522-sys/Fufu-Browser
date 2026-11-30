@@ -311,7 +311,7 @@
     <div class="tb-group">
       <button class="success" onclick="batchLaunch()">▶ 批次啟動</button>
       <button class="danger" onclick="batchStop()">⏹ 批次關閉</button>
-      <button class="danger" style="background:#dc2626;border-color:#f87171;" onclick="panicStopAll()" title="一鍵緊急停止全體：自動化腳本腳本 ＋ 所有 .record 無限循環 ＋ 錄製中 ＋ 清空全部一控多同步！">🛑 緊急全停</button>
+      <button class="danger" style="background:#dc2626;border-color:#f87171;" onclick="panicStopAll()" title="一鍵緊急停止全體：自動化腳本 ＋ 所有 .record 無限循環 ＋ 錄製中 ＋ 清空全部一控多同步！">🛑 緊急全停</button>
       <button class="purple" onclick="batchMigrate()">📥 批次導入</button>
       <button class="primary sm" onclick="quickShareSelected()" title="把目前勾選的台號建立「芙芙Link」遠端小房間分享給朋友（對方只能看到並操控你授權的這幾台！）">🔗 芙芙Link 分享</button>
       <button class="sm" onclick="saveWinPos()" title="版面記憶：記住目前所有小視窗座標與尺寸">💾 存位置</button>
@@ -448,6 +448,8 @@
       <input type="number" id="setMaxConc" min="1" max="35" value="5" style="width:52px;padding:3px 6px;" onchange="saveGlobalSettings({max_concurrent_scripts: Number(this.value)})" title="同時最多幾台並跑，跑完自動補下一台" />
       <span style="color:var(--muted);">台</span>
       <button class="purple sm" onclick="batchRunScript()">▶ 勾選台排隊開跑</button>
+      <button class="sm" style="background:#a16207;border-color:#fbbf24;color:#fff;" onclick="batchTogglePause(true)" title="暫停勾選台的腳本／錄製，回來按「繼續」從原步驟接續">⏸ 暫停所選</button>
+      <button class="sm" style="background:#15803d;border-color:#22c55e;color:#fff;" onclick="batchTogglePause(false)">▶ 繼續所選</button>
       <button class="danger sm" onclick="stopAllScripts()">⏹ 全停腳本</button>
     </div>
     <div class="tb-group">
@@ -554,7 +556,7 @@
       </div>
     </div>
 
-    <!-- 右：邊框掛載功能抽屜（自動化腳本腳本 / 同步選擇 / 鎖幀） -->
+    <!-- 右：邊框掛載功能抽屜（自動化腳本 / 同步選擇 / 鎖幀） -->
     <aside class="dock-drawer" id="dockDrawer">
       <div class="drawer-tabs">
         <div class="drawer-tab active" id="dtabScript" onclick="openDrawer('script')">🤖 自動化腳本</div>
@@ -577,6 +579,7 @@
             <button class="success sm" style="flex:1;" onclick="runScriptOn(false, false)">▶ 單台開跑</button>
             <button class="purple sm" style="flex:1;" onclick="runScriptOn(true, false)">▶ 同步台全跑</button>
             <button class="sm" id="btnReadOnly" style="display:none;" onclick="runScriptOn(false, true)">👁️ 只讀</button>
+            <button class="sm" id="btnPauseScript" onclick="togglePauseOn(false)">⏸ 暫停</button>
             <button class="danger sm" onclick="stopScriptCurrent()">⏹ 停止</button>
           </div>
         </div>
@@ -998,6 +1001,46 @@ async function stopScriptCurrent() {
   loadScripts();
 }
 
+async function togglePauseOn(withSync) {
+  if (osIdx === null) return toast('請先選擇一台運行中的機台');
+  const ids = withSync ? [osIdx, ...Array.from(syncTargets)] : [osIdx];
+  const r = await api('/api/automation/toggle_pause', { ids, engine: 'script' });
+  if (!(r.results || []).some(x => x.any_running)) {
+    toast('這台目前沒有執行中的腳本／錄製');
+    return;
+  }
+  const resumed = (r.results || []).some(x => x.was_paused);
+  toast(resumed
+    ? `▶ 已繼續 ${ids.length} 台的腳本／錄製（從原步驟接續）`
+    : `⏸ 已暫停 ${ids.length} 台的腳本／錄製（回來再按一次即可接續）`);
+  pullScriptLog();
+  loadScripts();
+  refreshOverview();
+}
+
+async function toggleMachinePause(idx) {
+  const r = await api('/api/automation/toggle_pause', { ids: [idx] });
+  if (!(r.results || []).some(x => x.any_running)) {
+    toast(`#${String(idx).padStart(3,'0')} 目前沒有執行中的腳本／錄製`);
+    return;
+  }
+  const resumed = (r.results || []).some(x => x.was_paused);
+  toast(resumed ? `▶ #${String(idx).padStart(3,'0')} 已繼續` : `⏸ #${String(idx).padStart(3,'0')} 已暫停`);
+  setTimeout(refreshOverview, 250);
+}
+
+async function batchTogglePause(pause) {
+  const ids = Array.from(selectedIds).filter(id => overview.instances.some(x => x.idx === id && x.running));
+  if (!ids.length) return toast('請先勾選至少一台「運行中」的機台');
+  // 同時凍結「批次佇列」：還沒開跑的台不會在暫停後被佇列偷偷補上。
+  await api('/api/script/batch_pause', { paused: pause });
+  await api(pause ? '/api/automation/pause' : '/api/automation/resume', { ids });
+  toast(pause
+    ? `⏸ 已暫停 ${ids.length} 台的自動化，批次佇列也一併停住`
+    : `▶ 已繼續 ${ids.length} 台的自動化，批次佇列恢復`);
+  setTimeout(refreshOverview, 300);
+}
+
 async function pullScriptLog() {
   if (osIdx === null) return;
   const d = await api(`/api/script/log/${osIdx}`);
@@ -1013,14 +1056,22 @@ async function pullScriptLog() {
     return;
   }
   title.textContent = `#${String(osIdx).padStart(3,'0')} · ${d.script_name}`;
-  if (d.running) {
+  const pauseBtn = document.getElementById('btnPauseScript');
+  if (d.running && d.paused) {
+    st.textContent = `⏸ 已暫停（按「▶ 繼續」從原步驟接續）`;
+    st.style.color = '#fbbf24';
+    badge.classList.add('show');
+    if (pauseBtn) pauseBtn.textContent = '▶ 繼續';
+  } else if (d.running) {
     st.textContent = `● 執行中 (PID ${d.pid || ''})`;
     st.style.color = '#4ade80';
     badge.classList.add('show');
+    if (pauseBtn) pauseBtn.textContent = '⏸ 暫停';
   } else {
     st.textContent = `已結束 (exit=${d.exit_code})`;
     st.style.color = '#f59e0b';
     badge.classList.remove('show');
+    if (pauseBtn) pauseBtn.textContent = '⏸ 暫停';
   }
   const atBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
   box.textContent = (d.lines || []).join('\n');
@@ -1539,8 +1590,9 @@ async function batchRunScript() {
 }
 
 async function stopAllScripts() {
+  await api('/api/script/batch_pause', { paused: false });
   await api('/api/script/stop_all', {});
-  toast('⏹ 已送出全體自動化腳本腳本停止指令');
+  toast('⏹ 已送出全體自動化腳本停止指令');
   setTimeout(refreshOverview, 700);
 }
 
@@ -1603,6 +1655,8 @@ function renderTable() {
     const task = scriptTasks[m.idx];
     const ldMap = overview.ld_playing || {};
     const ldLbl = ldMap[String(m.idx)] || ldMap[m.idx] || '';
+    const ldPausedSet = new Set((overview.ld_paused && Object.keys(overview.ld_paused).filter(k => overview.ld_paused[k])) || []);
+    const ldPaused = ldPausedSet.has(String(m.idx)) || ldPausedSet.has(m.idx);
     const liveRecSet = new Set(overview.live_recording || []);
     const sMap = overview.sync_map || {};
     const sList = sMap[String(m.idx)] || sMap[m.idx] || [];
@@ -1611,9 +1665,11 @@ function renderTable() {
       pills.push(`<span class="bot-pill" style="background:rgba(239,68,68,.22);color:#fca5a5;border-color:#ef4444;">🔴 錄製中</span>`);
     }
     if (ldLbl) {
-      pills.push(`<span class="bot-pill" style="background:rgba(56,189,248,.2);color:#7dd3fc;border-color:#38bdf8;" title="${escHtml(ldLbl)}">📼 ${escHtml(ldLbl.slice(0,14))}</span>`);
+      pills.push(`<span class="bot-pill" style="background:rgba(56,189,248,.2);color:${ldPaused ? '#fde68a' : '#7dd3fc'};border-color:${ldPaused ? '#fbbf24' : '#38bdf8'};" title="${escHtml(ldLbl)}">${ldPaused ? '⏸' : '📼'} ${escHtml(ldLbl.slice(0,14))}</span>`);
     }
-    if (task && task.running) {
+    if (task && task.paused) {
+      pills.push(`<span class="bot-pill" style="background:rgba(251,191,36,.18);color:#fde68a;border-color:#fbbf24;" title="已暫停，按右側 ▶ 繼續可從原步驟接續">⏸ ${escHtml(task.script_name.slice(0,10))}</span>`);
+    } else if (task && task.running) {
       pills.push(`<span class="bot-pill" onclick="openRemote(${m.idx},'script')">🤖 ${escHtml(task.script_name.slice(0,10))}</span>`);
     }
     if (sList.length > 0) {
@@ -1622,6 +1678,8 @@ function renderTable() {
     const botHtml = pills.length
       ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${pills.join('')}</div>`
       : `<span style="color:var(--muted);font-size:12px;">—</span>`;
+    const autoRunning = !!((task && task.running) || ldLbl);
+    const autoPaused = !!((task && task.paused) || ldPaused);
 
     tr.innerHTML = `
       <td><input type="checkbox" ${selectedIds.has(m.idx) ? 'checked' : ''} onchange="toggleOne(${m.idx}, this.checked)" /></td>
@@ -1641,7 +1699,8 @@ function renderTable() {
       <td>${botHtml}</td>
       <td style="white-space:nowrap;">
         ${m.running
-          ? `<button class="danger sm" onclick="stopIds([${m.idx}])">⏹ 關閉</button>
+          ? `${autoRunning ? `<button class="sm" style="background:${autoPaused ? '#16a34a' : '#a16207'};border-color:${autoPaused ? '#22c55e' : '#fbbf24'};color:#fff;" onclick="toggleMachinePause(${m.idx})" title="暫停／繼續此台腳本（暫停不會結束，回來可從原步驟接續）">${autoPaused ? '▶ 繼續' : '⏸ 暫停'}</button>` : ''}
+             <button class="danger sm" onclick="stopIds([${m.idx}])">⏹ 關閉</button>
              <button class="sm" onclick="frontOne(${m.idx})">🪟 置頂</button>
              <button class="purple sm" onclick="migrateIds([${m.idx}])" title="從外部模擬器 #${idStr} 無損導入 Cookie 與遊戲設定">📥 導入</button>
              <button class="primary sm" onclick="openRemote(${m.idx},'script')">📱 單窗</button>

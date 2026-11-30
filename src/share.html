@@ -125,6 +125,7 @@
   button.success { background: #15803d; border-color: #22c55e; color: #fff; font-weight: 600; }
   button.purple { background: #6d28d9; border-color: #8b5cf6; color: #fff; font-weight: 600; }
   button.danger { background: #991b1b; border-color: #ef4444; color: #fff; font-weight: 600; }
+  button.amber { background: #a16207; border-color: #fbbf24; color: #fff; font-weight: 600; }
 
   #overlay {
     position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
@@ -304,6 +305,8 @@
       <button class="fm-btn active" id="spdMid" onclick="setSpeed('smooth')"><span class="ic">⚡</span>高清 30F</button>
       <button class="fm-btn" id="spdFast" onclick="setSpeed('ultra')"><span class="ic">💎</span>超清 60F</button>
       <button class="fm-btn" onclick="toggleFull()"><span class="ic">⛶</span>全螢幕</button>
+      <button class="fm-btn ctrl-only" id="fmAutoPause" onclick="toggleAutoPause(false)" title="暫停目前這台的腳本／錄製，回來再按一次就從原步驟繼續"><span class="ic">⏸</span><span id="fmAutoPauseLbl">暫停腳本</span></button>
+      <button class="fm-btn" onclick="healStream('manual')" title="畫面卡住、花屏或比例跑掉時，重新協商串流（不會重開遊戲）"><span class="ic">🩺</span>修復畫面</button>
       <button class="fm-btn ctrl-only" onclick="doBack()"><span class="ic">⬅</span>返回</button>
       <button class="fm-btn ctrl-only" onclick="doReload()"><span class="ic">↻</span>重整</button>
       <button class="fm-btn ctrl-only" onclick="sendKey('Backspace')"><span class="ic">⌫</span>退格</button>
@@ -344,6 +347,10 @@
       <button class="danger" onclick="stopBot(false)">⏹ 停本台</button>
       <button class="danger" onclick="stopBot(true)">⏹ 停整房</button>
     </div>
+    <div class="fm-row">
+      <button class="amber" id="botPauseBtn" style="flex:1;" onclick="toggleAutoPause(false, 'script')">⏸ 本台暫停</button>
+      <button class="amber" style="flex:1;" onclick="toggleAutoPause(true, 'script')">⏸ 整房暫停</button>
+    </div>
     <div class="fm-row" style="justify-content:space-between;font-size:11.5px;">
       <span id="botLogTitle" style="color:#7dd3fc;">執行日誌</span>
       <span id="botLogState" style="color:#94a3b8;">待命</span>
@@ -375,6 +382,10 @@
       <button class="purple" style="flex:1;" onclick="playRec(true)">▶ 房內同步全播</button>
       <button class="danger" onclick="stopRec(false)">⏹ 停本台</button>
       <button class="danger" onclick="stopRec(true)">⏹ 停整房</button>
+    </div>
+    <div class="fm-row">
+      <button class="amber" id="recPauseBtn" style="flex:1;" onclick="toggleAutoPause(false, 'record')">⏸ 本台暫停</button>
+      <button class="amber" style="flex:1;" onclick="toggleAutoPause(true, 'record')">⏸ 整房暫停</button>
     </div>
     <div id="recActiveHint" style="font-size:11.5px;color:#7dd3fc;"></div>
   </div>
@@ -430,6 +441,12 @@ let h264ConfiguredCodec = '';
 let h264GotKey = false;
 let h264ChunkTs = 0;
 let h264ErrorCount = 0;
+let serverCodec = 'jpeg';
+let lastFrameAt = 0;
+let frameHealStage = 0;
+let h264FallbackUntil = 0;
+let h264FallbackCycles = 0;
+let h264HealthyTicks = 0;
 let wallOpen = false;
 let wallTimer = null;
 let wallRefreshing = false;
@@ -691,7 +708,8 @@ async function loadInfo(silent) {
       for (const m of list) {
         const o = document.createElement('option');
         o.value = m.idx;
-        o.textContent = `#${String(m.idx).padStart(3,'0')} ${m.note} ${m.running ? '●' : '○'}${(m.bot_name ? ' 🤖' : '') + (m.ld_name ? ' 📼' : '')}`;
+        const pauseMark = (m.bot_paused || m.ld_paused) ? ' ⏸' : '';
+        o.textContent = `#${String(m.idx).padStart(3,'0')} ${m.note} ${m.running ? '●' : '○'}${(m.bot_name ? ' 🤖' : '') + (m.ld_name ? ' 📼' : '')}${pauseMark}`;
         if (m.idx === curIdx) o.selected = true;
         sel.appendChild(o);
       }
@@ -706,6 +724,7 @@ async function loadInfo(silent) {
       }
     }
     updateTopLabel();
+    updateAutoPauseUi();
     renderRoomSyncGrid();
     return true;
   } catch (e) {
@@ -746,11 +765,18 @@ function selectMachine(idx, skipPull) {
   curIdx = idx;
   syncIds.delete(idx);
   failStreak = 0;
+  // 切台視為新的串流生命週期：不要把上一台的降級階梯帶到新的一台。
+  frameHealStage = 0;
+  h264FallbackUntil = 0;
+  h264FallbackCycles = 0;
+  h264HealthyTicks = 0;
+  serverCodec = 'jpeg';
   // 若僅偶發解碼錯誤（< 3 次），切台時允許重新嘗試 H.264 硬解
   if (typeof VideoDecoder === 'function' && h264ErrorCount < 3) {
     preferCodec = 'h264';
   }
   updateTopLabel();
+  updateAutoPauseUi();
   renderRoomSyncGrid();
   if (!skipPull) {
     if (wsOpen) sendWsWatch();
@@ -928,8 +954,16 @@ async function pullBotLog() {
       return;
     }
     title.textContent = `#${String(curIdx).padStart(3,'0')} · ${d.script_name}`;
-    st.textContent = d.running ? '● 執行中' : `已結束 (exit=${d.exit_code})`;
-    st.style.color = d.running ? '#4ade80' : '#f59e0b';
+    if (d.running && d.paused) {
+      st.textContent = '⏸ 已暫停（按「繼續」從原步驟接續）';
+      st.style.color = '#fbbf24';
+    } else if (d.running) {
+      st.textContent = '● 執行中';
+      st.style.color = '#4ade80';
+    } else {
+      st.textContent = `已結束 (exit=${d.exit_code})`;
+      st.style.color = '#f59e0b';
+    }
     const atBot = (box.scrollHeight - box.scrollTop - box.clientHeight) < 36;
     box.textContent = (d.lines || []).join('\n');
     if (atBot) box.scrollTop = box.scrollHeight;
@@ -964,6 +998,67 @@ async function stopRec(allRoom) {
   }
 }
 
+/* ====== ⏸ 統一暫停／續跑（Python 教本與 .record 錄製都適用） ====== */
+function machineAutoState() {
+  const m = (info?.machines || []).find(x => x.idx === curIdx);
+  return {
+    hasBot: !!(m && m.bot_name),
+    botPaused: !!(m && m.bot_paused),
+    hasRec: !!(m && m.ld_name),
+    recPaused: !!(m && m.ld_paused)
+  };
+}
+
+function updateAutoPauseUi() {
+  const s = machineAutoState();
+  const active = s.hasBot || s.hasRec;
+  const pausedNow = s.botPaused || s.recPaused;
+  const lbl = document.getElementById('fmAutoPauseLbl');
+  if (lbl) lbl.textContent = pausedNow ? '繼續腳本' : '暫停腳本';
+  const ib = document.getElementById('fmAutoPause');
+  if (ib) {
+    // 只有「可操作 + 有腳本權限」才顯示；can_control-only 的房客不要看到 403 死鈕。
+    ib.style.display = (info && info.can_control && info.can_scripts) ? '' : 'none';
+    ib.style.opacity = active ? '1' : '.55';
+  }
+  const bb = document.getElementById('botPauseBtn');
+  if (bb) bb.textContent = s.botPaused ? '▶ 本台繼續' : '⏸ 本台暫停';
+  const rb = document.getElementById('recPauseBtn');
+  if (rb) rb.textContent = s.recPaused ? '▶ 本台繼續' : '⏸ 本台暫停';
+}
+
+async function toggleAutoPause(allRoom, engine) {
+  const ids = allRoom ? (info?.machines || []).map(m => m.idx) : (curIdx !== null ? [curIdx] : []);
+  if (!ids.length) return toast('沒有可操作的機台');
+  const r = await guestPost('automation/toggle_pause', { ids, engine });
+  if (r && r.ok) {
+    if (!(r.results || []).some(x => x.any_running)) {
+      toast('目前沒有執行中的腳本／錄製');
+      return;
+    }
+    const resumed = (r.results || []).some(x => x.was_paused);
+    toast(resumed ? `▶ 已繼續 ${ids.length} 台的腳本／錄製` : `⏸ 已暫停 ${ids.length} 台的腳本／錄製（回來再按一次接續）`);
+    await loadInfo(true);
+    pullBotLog();
+  }
+}
+
+/* ====== 🩺 畫面自癒：重新協商串流，不重開遊戲 ====== */
+function healStream(reason) {
+  if (!alive || paused || curIdx === null) return;
+  resetH264Decoder();
+  lastFrameAt = Date.now();
+  if (reason === 'manual') {
+    h264FallbackCycles = 0;
+    h264FallbackUntil = 0;
+    frameHealStage = 0;
+    if (typeof VideoDecoder === 'function') preferCodec = 'h264';
+  }
+  if (wsOpen) sendWsWatch(reason === 'manual' ? 'user' : 'heal');
+  else startStream();
+  if (reason === 'manual') toast('🩺 已重新協商畫面串流');
+}
+
 /* ====== 🦊 芙芙Link v4.1 WebSocket 主動推流 ＋ 降級備援 ＋ 即時跟手觸控 ====== */
 function drawCanvasFrame(src, sw, sh, gameRatio) {
   const cv = document.getElementById('liveImg');
@@ -977,6 +1072,8 @@ function drawCanvasFrame(src, sw, sh, gameRatio) {
   const ctx = cv.getContext('2d');
   if (ctx) ctx.drawImage(src, 0, 0, cropW, sh, 0, 0, cropW, sh);
   renderFramesCount++;
+  lastFrameAt = Date.now();
+  frameHealStage = 0;
 }
 
 function resetH264Decoder() {
@@ -1013,7 +1110,10 @@ function parseAvcCodecFromAnnexB(u8) {
 
 function handleH264Packet(buf) {
   if (!buf || buf.byteLength <= 12) return;
-  if (preferCodec !== 'h264') return;
+  if (preferCodec !== 'h264') {
+    // 已經要求 JPEG 但伺服器還送 H.264：不要更新 lastFrameAt，讓看門狗有機會重新協商。
+    return;
+  }
   if (typeof VideoDecoder !== 'function') {
     preferCodec = 'jpeg';
     if (wsOpen) sendWsWatch();
@@ -1049,6 +1149,9 @@ function handleH264Packet(buf) {
               const ctx = cv.getContext('2d');
               if (ctx) ctx.drawImage(frame, 0, 0, fw, fh);
               renderFramesCount++;
+              lastFrameAt = Date.now();
+              frameHealStage = 0;
+              h264ErrorCount = 0;
               failStreak = 0;
               hideOverlay();
               document.getElementById('stDot').className = 'dot';
@@ -1182,9 +1285,17 @@ function sendWsJson(obj) {
   return false;
 }
 
-function sendWsWatch() {
+function sendWsWatch(reason) {
   if (!wsOpen || curIdx === null || paused || wallOpen) return;
+  if (reason !== 'heal' && reason !== 'connect') {
+    // 使用者主動換台／換畫質／關牆：視為新的觀看意圖，重置降級階梯。
+    frameHealStage = 0;
+    h264FallbackUntil = 0;
+    h264FallbackCycles = 0;
+    h264HealthyTicks = 0;
+  }
   resetH264Decoder();
+  lastFrameAt = Date.now();
   const p = SPEED_PRESETS[speedKey] || SPEED_PRESETS.smooth;
   sendWsJson({
     type: 'watch',
@@ -1194,7 +1305,9 @@ function sendWsWatch() {
     every_nth: p.every_nth,
     hd: p.hd,
     bitrate: p.bitrate || 1800,
-    codec: preferCodec
+    codec: preferCodec,
+    // 看門狗自己發起的修復不要重置伺服器端 H.264 退避，避免變成重試風暴。
+    heal: reason === 'heal' ? 1 : 0
   });
 }
 
@@ -1288,7 +1401,7 @@ function renderWallGrid() {
     if (offEl) offEl.style.display = m.running ? 'none' : 'flex';
     const lbl = document.getElementById(`wlbl_${m.idx}`);
     if (lbl) {
-      const marks = (m.bot_name ? ' 🤖' : '') + (m.ld_name ? ' 📼' : '');
+      const marks = (m.bot_name ? ' 🤖' : '') + (m.ld_name ? ' 📼' : '') + ((m.bot_paused || m.ld_paused) ? ' ⏸' : '');
       lbl.style.color = isCur ? '#38bdf8' : '#e6edf3';
       lbl.textContent = `${m.running ? '🟢' : '⚪'} #${String(m.idx).padStart(3,'0')}${marks}`;
     }
@@ -1381,6 +1494,7 @@ function startStream() {
 
 function connectStreamWs() {
   if (!alive || paused || !info) return;
+  clearTimeout(wsReconnectTimer);
   closeStreamWs();
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const url = `${proto}//${location.host}/api/guest/${TOKEN}/ws`;
@@ -1397,8 +1511,11 @@ function connectStreamWs() {
     wsOpen = true;
     wsFailCount = 0;
     wsLastAliveAt = Date.now();
+    lastFrameAt = Date.now();
+    serverCodec = 'jpeg';
+    // 刻意不在 onopen 清 frameHealStage：否則「重連→成功→卡住」會永遠回到第 0 階，到不了 JPEG 降級。
     clearTimeout(pullTimer);
-    sendWsWatch();
+    sendWsWatch('connect');
     sendWsJson({ type: 'ping', t: Date.now() });
   };
   ws.onmessage = (ev) => {
@@ -1411,6 +1528,11 @@ function connectStreamWs() {
       const msg = JSON.parse(ev.data);
       if (msg.type === 'pong') {
         wsRttMs = Math.max(1, Date.now() - Number(msg.t || 0));
+        updateStreamHud();
+      } else if (msg.type === 'watching') {
+        serverCodec = msg.codec || 'jpeg';
+        activeCodec = serverCodec;
+        lastFrameAt = Date.now(); // 給首幀一點時間，不要一訂閱就判定卡死
         updateStreamHud();
       } else if (msg.type === 'ime' && msg.active && (!msg.idx || msg.idx === curIdx)) {
         onGameInputFocused(msg.input_type || 'text', msg.placeholder || '');
@@ -1431,6 +1553,7 @@ function connectStreamWs() {
     const wasOpen = wsOpen;
     wsOpen = false;
     streamWs = null;
+    clearTimeout(wsReconnectTimer);
     if (!alive || paused) return;
     wsFailCount++;
     if (!wasOpen && wsFailCount >= 2) {
@@ -1740,6 +1863,8 @@ async function doReload() { await guestPost('reload', { idx: curIdx }); toast('�
 document.addEventListener('visibilitychange', () => {
   paused = document.hidden;
   if (!paused && alive) {
+    wsLastAliveAt = Date.now();
+    lastFrameAt = Date.now();
     if (wsOpen) sendWsWatch();
     else startStream();
   } else {
@@ -1757,6 +1882,47 @@ function startRoomLoops() {
     displayFps = renderFramesCount;
     renderFramesCount = 0;
     updateStreamHud();
+
+    // 連續健康 20 秒才把「自動降 JPEG」的次數歸零，避免一次偶發卡頓永久降級。
+    if (serverCodec === 'h264' && Date.now() - lastFrameAt < 1200) {
+      h264HealthyTicks++;
+      if (h264HealthyTicks >= 20) {
+        h264FallbackCycles = 0;
+        h264HealthyTicks = 0;
+      }
+    } else {
+      h264HealthyTicks = 0;
+    }
+
+    // 解碼／串流卡死看門狗：只在「伺服器說目前是 H.264」時判斷。
+    // JPEG 靜止畫面本來就不會出新幀，不能當成卡死，否則會每 5 秒重訂閱一次。
+    const curM = (info?.machines || []).find(m => m.idx === curIdx);
+    const h264Stalled = serverCodec === 'h264' && Date.now() - lastFrameAt > 5000;
+    if (wsOpen && !paused && !wallOpen && curIdx !== null && curM && curM.running && h264Stalled) {
+      if (frameHealStage === 0) {
+        frameHealStage = 1;
+        healStream('auto');
+      } else if (frameHealStage === 1) {
+        frameHealStage = 2;
+        closeStreamWs();
+        connectStreamWs();
+      } else if (frameHealStage === 2) {
+        frameHealStage = 3;
+        preferCodec = 'jpeg';
+        h264FallbackCycles++;
+        h264FallbackUntil = h264FallbackCycles < 2 ? Date.now() + 60000 : 0;
+        healStream('auto');
+      }
+      // stage 3 為終點：等 JPEG 首幀或使用者按「修復畫面」，不再無限重連。
+    }
+    if (h264FallbackUntil && Date.now() > h264FallbackUntil) {
+      h264FallbackUntil = 0;
+      if (preferCodec === 'jpeg' && typeof VideoDecoder === 'function' && h264FallbackCycles < 2) {
+        preferCodec = 'h264';
+        frameHealStage = 0;
+        healStream('auto');
+      }
+    }
   }, 1000);
   wsPingTimer = setInterval(() => {
     if (!alive || paused || !wsOpen) return;
